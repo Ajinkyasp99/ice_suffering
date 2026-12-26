@@ -4,6 +4,10 @@ extends Node3D
 
 const FLAKES: int = 260
 
+## Kept between rides. Otherwise every return to the start would prepare the shader again.
+const SKY_SHADER: Shader = preload("res://vfx/shaders/sky.gdshader")
+const FLAKES_SHADER: Shader = preload("res://vfx/shaders/flakes.gdshader")
+
 @export var run: SlopeRun
 @export var speed_lines: SpeedLines
 
@@ -34,7 +38,7 @@ func _add_sky() -> void:
 	dome.radius = 460.0
 	dome.height = 920.0
 	var material: ShaderMaterial = ShaderMaterial.new()
-	material.shader = load("res://vfx/shaders/sky.gdshader") as Shader
+	material.shader = SKY_SHADER
 	# Last of the solid things, so that hidden sky costs nothing.
 	material.render_priority = 100
 	var node: MeshInstance3D = MeshInstance3D.new()
@@ -55,7 +59,7 @@ func _add_flakes() -> void:
 	rng.seed = 5
 	for i: int in FLAKES:
 		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(rng.randf() * 44.0, rng.randf() * 26.0, rng.randf() * 64.0)))
-	_flakes.shader = load("res://vfx/shaders/flakes.gdshader") as Shader
+	_flakes.shader = FLAKES_SHADER
 	var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	node.multimesh = multimesh
 	node.material_override = _flakes

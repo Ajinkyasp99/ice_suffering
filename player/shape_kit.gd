@@ -2,10 +2,46 @@ class_name ShapeKit
 extends RefCounted
 ## Small helpers that build characters and rides from simple shapes.
 
+## Collects shapes into one mesh. SurfaceTool is not used, because it reads every shape back from the
+## graphics card, and a browser has to wait for each of those reads.
+class Joined:
+	var points: PackedVector3Array = []
+	var normals: PackedVector3Array = []
+	var colours: PackedColorArray = []
+	var faces: PackedInt32Array = []
+
+	func add(shape: PrimitiveMesh, colour: Color, place: Transform3D) -> void:
+		var arrays: Array = ShapeKit._points_of(shape)
+		var first: int = points.size()
+		points.append_array(place * (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+		for normal: Vector3 in arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array:
+			normals.append((place.basis * normal).normalized())
+		for corner: int in arrays[Mesh.ARRAY_INDEX] as PackedInt32Array:
+			faces.append(first + corner)
+		var painted: PackedColorArray = []
+		painted.resize(points.size() - first)
+		painted.fill(colour)
+		colours.append_array(painted)
+
+	func mesh() -> ArrayMesh:
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = points
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colours
+		arrays[Mesh.ARRAY_INDEX] = faces
+		var result: ArrayMesh = ArrayMesh.new()
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		return result
+
+
 static var _shader: Shader = load("res://vfx/shaders/solid.gdshader") as Shader
 ## Shared by all joined meshes.
 static var _paint: ShaderMaterial
 static var _materials: Dictionary[Color, ShaderMaterial] = {}
+## Every shape is made once and then shared, also by the next rides.
+static var _shapes: Dictionary[String, PrimitiveMesh] = {}
+static var _points: Dictionary[PrimitiveMesh, Array] = {}
 
 
 static func group(parent: Node3D, place: Vector3 = Vector3.ZERO, turn: Vector3 = Vector3.ZERO) -> Node3D:
@@ -31,19 +67,18 @@ static func add(parent: Node3D, shape: Mesh, colour: Color, place: Vector3 = Vec
 ## Joins the shapes under a node into one mesh, because every separate shape costs drawing time.
 ## Nodes in "moving" stay separate, so that they can still be animated.
 static func merge(root: Node3D, moving: Array[Node3D] = []) -> void:
-	var tool: SurfaceTool = SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	if _gather(root, Transform3D.IDENTITY, moving, tool) == 0:
+	var joined: Joined = Joined.new()
+	_gather(root, Transform3D.IDENTITY, moving, joined)
+	if joined.points.is_empty():
 		return
 	var node: MeshInstance3D = MeshInstance3D.new()
-	node.mesh = tool.commit()
+	node.mesh = joined.mesh()
 	node.material_override = _painted()
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(node)
 
 
-static func _gather(node: Node3D, place: Transform3D, moving: Array[Node3D], tool: SurfaceTool) -> int:
-	var count: int = 0
+static func _gather(node: Node3D, place: Transform3D, moving: Array[Node3D], joined: Joined) -> void:
 	for child: Node in node.get_children():
 		var part: Node3D = child as Node3D
 		if part == null:
@@ -51,26 +86,12 @@ static func _gather(node: Node3D, place: Transform3D, moving: Array[Node3D], too
 		if part in moving:
 			merge(part, moving)
 			continue
-		count += _gather(part, place * part.transform, moving, tool)
+		_gather(part, place * part.transform, moving, joined)
 		var shape: MeshInstance3D = part as MeshInstance3D
 		if shape != null:
-			var arrays: Array = shape.mesh.surface_get_arrays(0)
-			var colours: PackedColorArray = []
-			colours.resize((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
-			colours.fill((shape.material_override as ShaderMaterial).get_shader_parameter("tint") as Color)
-			var plain: Array = []
-			plain.resize(Mesh.ARRAY_MAX)
-			plain[Mesh.ARRAY_VERTEX] = arrays[Mesh.ARRAY_VERTEX]
-			plain[Mesh.ARRAY_NORMAL] = arrays[Mesh.ARRAY_NORMAL]
-			plain[Mesh.ARRAY_INDEX] = arrays[Mesh.ARRAY_INDEX]
-			plain[Mesh.ARRAY_COLOR] = colours
-			var painted: ArrayMesh = ArrayMesh.new()
-			painted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, plain)
-			tool.append_from(painted, 0, place * shape.transform)
-			count += 1
+			joined.add(shape.mesh as PrimitiveMesh, (shape.material_override as ShaderMaterial).get_shader_parameter("tint") as Color, place * shape.transform)
 		node.remove_child(part)
 		part.free()
-	return count
 
 
 static func _painted() -> ShaderMaterial:
@@ -91,44 +112,66 @@ static func material(colour: Color) -> ShaderMaterial:
 	return _materials[colour]
 
 
+## Godot reads these back from the graphics card. In a browser each read waits for the card, so it is done once.
+static func _points_of(shape: PrimitiveMesh) -> Array:
+	if not _points.has(shape):
+		_points[shape] = shape.get_mesh_arrays()
+	return _points[shape]
+
+
 static func ball(radius: float) -> Mesh:
-	var shape: SphereMesh = SphereMesh.new()
-	shape.radius = radius
-	shape.height = radius * 2.0
-	shape.radial_segments = 20
-	shape.rings = 10
-	return shape
+	var key: String = "ball %s" % [[radius]]
+	if not _shapes.has(key):
+		var shape: SphereMesh = SphereMesh.new()
+		shape.radius = radius
+		shape.height = radius * 2.0
+		shape.radial_segments = 20
+		shape.rings = 10
+		_shapes[key] = shape
+	return _shapes[key]
 
 
 static func box(size: Vector3) -> Mesh:
-	var shape: BoxMesh = BoxMesh.new()
-	shape.size = size
-	return shape
+	var key: String = "box %s" % [[size]]
+	if not _shapes.has(key):
+		var shape: BoxMesh = BoxMesh.new()
+		shape.size = size
+		_shapes[key] = shape
+	return _shapes[key]
 
 
 static func capsule(radius: float, length: float) -> Mesh:
-	var shape: CapsuleMesh = CapsuleMesh.new()
-	shape.radius = radius
-	shape.height = length
-	shape.radial_segments = 12
-	shape.rings = 4
-	return shape
+	var key: String = "capsule %s" % [[radius, length]]
+	if not _shapes.has(key):
+		var shape: CapsuleMesh = CapsuleMesh.new()
+		shape.radius = radius
+		shape.height = length
+		shape.radial_segments = 12
+		shape.rings = 4
+		_shapes[key] = shape
+	return _shapes[key]
 
 
 static func cone(radius: float, length: float, top: float = 0.0) -> Mesh:
-	var shape: CylinderMesh = CylinderMesh.new()
-	shape.top_radius = top
-	shape.bottom_radius = radius
-	shape.height = length
-	shape.radial_segments = 14
-	shape.rings = 1
-	return shape
+	var key: String = "cone %s" % [[radius, length, top]]
+	if not _shapes.has(key):
+		var shape: CylinderMesh = CylinderMesh.new()
+		shape.top_radius = top
+		shape.bottom_radius = radius
+		shape.height = length
+		shape.radial_segments = 14
+		shape.rings = 1
+		_shapes[key] = shape
+	return _shapes[key]
 
 
 static func torus(inner: float, outer: float) -> Mesh:
-	var shape: TorusMesh = TorusMesh.new()
-	shape.inner_radius = inner
-	shape.outer_radius = outer
-	shape.rings = 18
-	shape.ring_segments = 8
-	return shape
+	var key: String = "torus %s" % [[inner, outer]]
+	if not _shapes.has(key):
+		var shape: TorusMesh = TorusMesh.new()
+		shape.inner_radius = inner
+		shape.outer_radius = outer
+		shape.rings = 18
+		shape.ring_segments = 8
+		_shapes[key] = shape
+	return _shapes[key]

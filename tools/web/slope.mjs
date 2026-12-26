@@ -122,8 +122,28 @@ if (device === 'tree' || device === 'stone') {
   await page.keyboard.up('ArrowRight');
   await wait(700); await shot('wipeout'); await wait(2700); await shot('result');
   const money = JSON.parse(events.find((e) => e.startsWith('finished')).slice(9)).total;
+  // Look at every picture on the way back: none may be empty and dark, and none may hang for long.
+  await page.evaluate(() => {
+    const game = document.querySelector('canvas'), small = document.createElement('canvas');
+    [small.width, small.height] = [16, 9];
+    const pen = small.getContext('2d', { willReadFrequently: true });
+    window.back = { dark: 0, longest: 0 };
+    let last = performance.now();
+    const look = () => {
+      const now = performance.now(); window.back.longest = Math.max(window.back.longest, Math.round(now - last)); last = now;
+      pen.drawImage(game, 0, 0, 16, 9);
+      const green = pen.getImageData(0, 0, 16, 9).data.filter((_, i) => i % 4 === 1);
+      if (Math.max(...green) < 150) window.back.dark++;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
   home = ''; await page.keyboard.press('Space');
   check(await until(() => home.includes(`coins=${money} `), 4000), `back at the start with ${money} coins`);
+  await wait(900);
+  const back = await page.evaluate(() => window.back);
+  check(back.dark === 0, `no dark picture on the way back (${back.dark})`);
+  check(back.longest < 600, `the way back does not hang (${back.longest} ms)`);
   await wait(900); await shot('home-again');
   // Reload like a returning player.
   home = ''; await wait(1200); await page.reload();
