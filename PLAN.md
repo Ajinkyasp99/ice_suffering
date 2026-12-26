@@ -1,0 +1,191 @@
+# Ice Suffering Implementation Plan
+
+> **For agentic workers:** execute natively, phase by phase, with superpowers:executing-plans. Tick boxes only after running the check and seeing the result.
+
+**Goal:** A polished 3D endless ice runner for Android and laptop browsers from one Godot 4.8 codebase.
+
+**Architecture:** Gameplay rules live in small, typed, scene-free classes that run the same in the game, in headless tests and in the bot. Scenes only display that state. The rider stays near the origin and pooled 40 m chunks scroll past. Systems talk through signals, and all tuning lives in `.tres` resources.
+
+**Tech stack:** Godot 4.8-stable standard build, typed GDScript, Mobile renderer (Android) and Compatibility renderer (web, single-threaded), Playwright with Chrome for web tests, adb for Android tests.
+
+**Spec:** [docs/SPEC.md](docs/SPEC.md). The spec wins if this plan disagrees with it, except for the commit rule below.
+
+## Global constraints
+
+- Claude never commits or pushes. Each phase ends with a suggested commit message, and the owner commits.
+- Pause for feedback after Phase 1 and Phase 5 only.
+- Target API 36, 16 KB pages. Debug ABIs: x86_64 + arm64-v8a. Release ABIs: arm64-v8a + armeabi-v7a.
+- Release keystore comes only from `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `_USER` and `_PASSWORD`.
+- Budgets on Medium: < 150 draw calls, < 200,000 visible triangles. APK < 150 MB. Web first load < 40 MB compressed.
+- No nodes created or freed during a run. No rigid bodies. Physics interpolation on.
+- Every third-party asset is CC0 or clearly commercial-use and is listed in `ASSETS.md`.
+- No real-money purchases, ads, login or data collection.
+- On the shared PC, use only the emulator whose serial is in `~/ice-suffering-emulator/serial`, always with `adb -s`.
+
+## Decisions
+
+| Topic | Decision | Reason |
+|---|---|---|
+| Web audio | Pre-made audio files only, layered by volume and pitched with `pitch_scale` | The 4.8 docs say procedural audio and audio effects do not work in single-threaded web exports |
+| Fairness speed | Generator spaces actions using the highest speed possible at that distance (base x 1.20 surge x 1.25 ice, capped at 38 m/s) | 0.9 s must hold even if a surge and blue ice overlap |
+| Minimum action gap | 0.9 s, which is 34.2 m at 38 m/s | Follows from the cap |
+| Randomness | One `RandomNumberGenerator` per concern (track, coins, power-ups), all derived from the run seed | Changing coin rules must not change obstacle layouts |
+| Tests | Own headless runner, no addon | Fewer dependencies, and it can be split into parallel processes |
+| Long tests | Simulated time with fixed steps, sharded by seed range across processes | Same coverage, shorter wait |
+| 30-minute bot | Real time, in the background | Memory and node leaks need the real scene |
+| Coin density | About 0.19 coins/m placed | About 2,200 m in 2 minutes at 60% pickup gives about 250 coins |
+
+## File map
+
+| Folder | Files and responsibility |
+|---|---|
+| `core/` | `boot`, `run_controller.gd` (run state machine), `events.gd` (signal bus), `rng_streams.gd`, `save_store.gd`, `quality.gd` |
+| `player/` | `speed_model.gd`, `rider_motion.gd`, `input_reader.gd`, `rider.tscn`, `chase_camera.gd` |
+| `track/` | `chunk_layout.gd`, `track_generator.gd`, `fairness_checker.gd`, `chunk_pool.gd`, `area_blender.gd` |
+| `obstacles/` | `obstacle_def.gd`, `hit_test.gd`, moving-obstacle scripts, one scene per obstacle |
+| `pickups/` | `coin_field.gd`, `magnet.gd`, `power_up_timers.gd` |
+| `shop/` | `catalog.gd`, `wallet.gd`, `purchase_service.gd`, `missions.gd` |
+| `ui/`, `audio/`, `vfx/` | Screens and theme, music layers and sound pool, shaders and particles |
+| `data/` | `tuning.tres`, `chunks/*.tres`, `characters/*.tres`, `rides/*.tres`, `missions/*.tres` |
+| `tests/` | `run_tests.gd` plus one `test_*.gd` per rule class |
+| `tools/` | Export, serve, browser and emulator scripts (excluded from exports) |
+
+## Review focus
+
+Situations the spec implies but does not list as tests. Each one has a test in the named phase.
+
+1. App killed during a save: the next start loads the backup and loses at most that one save (Phase 3).
+2. Double tap on Buy: exactly one purchase and one deduction (Phase 4).
+3. Tab hidden or phone locked mid-run: the run pauses, and no distance or timer advances (Phase 2 and 7).
+4. Two swipes in one touch, or a second finger: each swipe counts once, with no phantom move (Phase 1).
+5. Frame hitch of 250 ms at 38 m/s: the rider cannot pass through an obstacle, because hit tests sweep the travelled distance (Phase 2).
+
+## Change of direction (2026-12-26)
+
+The owner tried the lane build, found it too ordinary, and supplied a screen recording as the reference for feel. This section wins over the spec and over any lane-based item below.
+
+- Free analogue steering on a wide, rolling slope replaces three lanes, lane changes and swipes.
+- Hills launch the rider. Target: airborne 20 to 60% of the time, flights under 5.5 s.
+- Speed runs from 48 to 64 m/s with a cap of 80, in place of 14 to 32 with a cap of 38.
+- Art is original: Pip the fox on a wooden sled. No characters, names, layouts or icons from the reference.
+- Lighting is computed in shaders, so phones, OpenGL and web match.
+- The lane version is deleted. The scene is `core/slope_run.tscn`, for Android and web alike.
+
+### What the game is now (owner's decisions)
+
+- **Loop:** one tap starts a gentle roll that gathers speed by itself (no launch push, by the owner's wish). Speed then never fades: it holds, slowly grows from 46 to 62 m/s, and hills and pads add to it. A run ends only at a tree, stone or crystal. Get money, buy, get further.
+- **Shop:** 10 rides (sleds, boards, skis) and 6 characters, bought with collected money, with a question before buying. Each ride has Speed, Glide and Income upgrades with 10 levels.
+- **Coins:** taken just before contact and pulled into the rider. Jumps also take coins below, and the jetpack pulls them in from 7 m.
+- **Smoothness:** `core/quality.gd` aims for the screen's own rate (60, 120, 144 Hz): first a lower 3D resolution, then an even half rate. On the web `tools/web/pacer.js` measures the rate and keeps the rhythm. `tools/web/smooth.mjs` lists every stutter.
+- **Difficulty:** obstacles start 11 m from the ice and close in until 4.5 km. A test checks that a way of 6 m or more is always free.
+- **Crash:** every tree, rock and crystal is as solid as it is drawn. It throws the rider off, ends the run, keeps the money, and leads back to the start.
+- **Mountains and valleys:** 52 m from valley to top, one every 760 m.
+- **Signs:** boards before every ramp, bend and steep valley. No slow motion there, by the owner's wish; only a fall has a short one.
+- **Jetpack:** rare, by the owner's wish: the first at 900-1300 m, then one about every 2.6 km. The ride drops away and the rider flies flat like a superhero, one fist ahead. The ride swings back under the feet before landing. 7 s of flight along a trail of 40 coins, with a flock of pink geese.
+- **Flips:** flick up in the air for a back flip, pull down for a front flip. They pay money and give speed. Big jumps flip by themselves for show and pay nothing.
+
+### Checked on 2026-12-26
+
+- [x] 36 rule tests and a click-through test (buy, cancel, upgrade, launch, tree crash, back to start, pause, save)
+- [x] Balance by bot: first run about 1.2 km, first ride after 3 runs. The current numbers are printed by `tools/test.sh`
+- [x] Chrome: keyboard, touch, signs, flips, jetpack, save after reload, new version after one reload (`tools/web/fresh.mjs`), falls at a tree and a stone, sky coins, a steady 144 fps on the owner's 144 Hz screen (858 of 863 pictures on time at full resolution)
+- [x] Android emulator, Vulkan and OpenGL: launch, steer, Back button, pause. The jetpack was not reached there
+- [ ] Real phone, Firefox, Edge
+- [ ] Sound and music, missions, settings screen, magnet and shield, release files
+
+Phases 2 to 6 below describe the lane game and are kept only as a list of ideas from the spec.
+
+## Phase 0: tools and empty export
+
+- [x] Report on both machines and the emulators
+- [x] Godot 4.8-stable installed in user space with checksum verified
+- [x] Empty scene exported as a debug APK, running on the emulator, with screenshot and clean logcat
+- [x] Empty scene exported to web, running in Chrome, with screenshot and no console errors
+
+## Phase 1: movement, camera, speed
+
+**Produces:**
+- `Tuning` (Resource, `data/tuning.tres`): every number from spec sections 3 and 4
+- `SpeedModel.step(delta: float) -> float`, `add_patch(kind: StringName) -> void`, `current: float`, `phase: StringName`
+- `RiderMotion.push(action: StringName) -> void`, `step(delta: float) -> void`, `lane: int`, `x: float`, `y: float`, `lean: float`, `ducking: bool`
+- `InputReader` signal `action(name: StringName)` with `&"left"`, `&"right"`, `&"jump"`, `&"duck"`
+
+**Tests first:**
+- [x] Speed is 14 at 0 s, 32 +/- 0.5 at 240 s without modifiers, and never above 38 with every modifier stacked
+- [x] Surges start 25 to 35 s apart, last 6 s and are followed by 5 s of calm
+- [x] Any speed change takes at least 0.6 s
+- [x] Lane change finishes in 0.16 s, airtime is 0.7 s +/- 1 tick, and ducking in the air lands sooner
+- [x] An input 0.15 s early is applied, and one 0.20 s early is dropped
+- [x] A swipe fires at 6% of screen width before release, and a second finger is ignored
+
+**Then:**
+- [x] Grey-box scene: scrolling lane markers, rider capsule with lean, camera FOV 65 to 80, wind lines
+- [x] Record a clip on the emulator and in Chrome, review it, fix it
+- [ ] **Owner feedback on feel** (paused here)
+
+## Phase 2: endless track
+
+**Produces:**
+- `ChunkLayout` (Resource): `area`, `entries: Array[ObstacleEntry]`, `safe_lanes`
+- `TrackGenerator.next_chunk(distance: float) -> ChunkLayout`
+- `FairnessChecker.has_safe_path(chunks: Array[ChunkLayout], speed: float) -> bool`, a reachability search over lane, time and rider state
+- `HitTest.sweep(from_z: float, to_z: float, rider: RiderMotion) -> Hit` with `NONE`, `SIDE` or `FRONT`
+
+**Checks:**
+- [ ] 1,000 seeds at 14, 20, 26, 32 and 38 m/s all have a safe path, and a deliberately blocked track is rejected
+- [ ] The same seed gives the same track
+- [ ] 24 layouts, 6 per area, and area changes about every 800 m
+- [ ] Two side hits within 5 s end the run, two 5.1 s apart do not, and a front hit always does
+- [ ] Moving obstacles warn at least 1.2 s ahead at every speed
+- [ ] Node count is identical after 100 and 1,000 recycled chunks
+- [ ] Restart takes under 1 s
+
+## Phase 3: coins, power-ups, save
+
+**Produces:** `PowerUpTimers.activate(id)`, `remaining(id)`, `Magnet.pulls(coin_pos)`, `SaveStore.load_data()`, `SaveStore.save_data(data)`
+
+- [ ] Magnet reaches 12 m ahead in all lanes for 10 s, 20 s at level 5, and a re-pickup resets the timer
+- [ ] Shield absorbs one crash within 15 s, double coins last 10 s, and the rocket lasts 6 s and lands on a clear stretch
+- [ ] Power-ups come every 20 to 30 s across 1,000 seeds
+- [ ] Save recovery from truncated, empty, wrong-version and missing files
+- [ ] A bot's average 2-minute run earns 250 +/- 40 coins
+
+## Phase 4: shop and missions
+
+- [ ] 6 characters, 10 rides (4 boards, 3 skis, 3 sleds), 5 upgrade levels per power-up, prices 500 to 20,000
+- [ ] Balance never goes negative, a double purchase is refused, and every purchase is saved at once
+- [ ] First purchase affordable within 3 average runs
+- [ ] 3 active missions, each paid once
+
+## Phase 5: art, animation, sound
+
+- [ ] Models as `.glb` with LODs, characters 8,000 to 15,000 triangles, sources and licences in `ASSETS.md`
+- [ ] Ice, snow, aurora and world-bend shaders, Compatibility first
+- [ ] Nine blended rider animations, music layers and all listed sounds
+- [ ] No grey boxes left, or an exact list of missing models. **Pause for feedback**
+
+## Phase 6: screens
+
+- [ ] All nine screens, one-tap start, one 100-coin revive per run, settings, reduced motion
+- [ ] Layout checked at 1080x2400 with a notch, 1280x720, 1920x1080 and 2560x1440
+- [ ] First-run tutorial understood within 10 seconds
+
+## Phase 7: performance and full test
+
+- [ ] Emulator script: install, tutorial, all swipes, coins, magnet, crash, revive, buy, equip, pause, Home and return, reopen, airplane mode
+- [ ] Web script: keyboard, resize, tab switch, reload with save kept, audio after first input, offline reload
+- [ ] 30-minute bot with flat memory and node count
+- [ ] Hidden performance overlay and log, plus steps for a 10-minute test on a real phone
+
+## Phase 8: release files
+
+- [ ] Debug APK, signed AAB steps, web folder, README, test report, list of unfinished items
+- [ ] `zipalign -c -P 16` passes and native libraries use 16 KB alignment
+
+## Known risks
+
+- Emulators here render in software, so their frame rate says nothing about real phones. Smoothness needs a real device.
+- Neither machine has Blender. Phase 5 needs a portable copy in user space or another way to produce rigged `.glb` characters.
+- The Gradle build for the AAB probably needs an NDK, which is not installed locally yet.
+- The carved trail is still a little bluer in the Compatibility renderer than in Mobile.
+- On the emulator, `-gpu swiftshader_indirect` cannot link Godot's OpenGL scene shader (limit of 261 fragment uniform vectors). `swangle` can. Very old phones may share that limit, so test one if possible.

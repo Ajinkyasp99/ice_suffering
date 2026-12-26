@@ -1,0 +1,10 @@
+.godot/
+build/
+/android/
+*.keystore
+*.jks
+*.apk
+*.aab
+*.idsig
+node_modules/
+.env

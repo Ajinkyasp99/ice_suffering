@@ -1,0 +1,123 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://core/slope_run.gd" id="run"]
+[ext_resource type="Script" path="res://player/steer_input.gd" id="input"]
+[ext_resource type="Script" path="res://track/snow_view.gd" id="snow"]
+[ext_resource type="Script" path="res://track/scenery.gd" id="scenery"]
+[ext_resource type="Script" path="res://player/rider_view.gd" id="rider"]
+[ext_resource type="Script" path="res://player/slope_camera.gd" id="camera"]
+[ext_resource type="Script" path="res://vfx/snow_spray.gd" id="spray"]
+[ext_resource type="Script" path="res://vfx/air_effects.gd" id="air"]
+[ext_resource type="Script" path="res://ui/game_ui.gd" id="ui"]
+[ext_resource type="Shader" path="res://vfx/shaders/solid.gdshader" id="solid"]
+[ext_resource type="Script" path="res://vfx/speed_lines.gd" id="lines"]
+[ext_resource type="Script" path="res://core/quality.gd" id="quality"]
+[ext_resource type="Script" path="res://pickups/coin_view.gd" id="coins"]
+[ext_resource type="Script" path="res://track/sign_view.gd" id="signs"]
+[ext_resource type="Script" path="res://pickups/jet_view.gd" id="jets"]
+[ext_resource type="Script" path="res://vfx/bird_flock.gd" id="birds"]
+[ext_resource type="Resource" path="res://data/slope_tuning.tres" id="tuning"]
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.735, 0.875, 0.955, 1)
+
+[sub_resource type="ShaderMaterial" id="clump"]
+shader = ExtResource("solid")
+shader_parameter/tint = Color(1, 1, 1, 1)
+
+[sub_resource type="SphereMesh" id="ball"]
+material = SubResource("clump")
+radius = 0.5
+height = 1.0
+radial_segments = 7
+rings = 3
+
+[sub_resource type="MultiMesh" id="spray_mesh"]
+transform_format = 1
+mesh = SubResource("ball")
+
+[node name="SlopeRun" type="Node3D"]
+physics_interpolation_mode = 2
+script = ExtResource("run")
+tuning = ExtResource("tuning")
+
+[node name="SteerInput" type="Node" parent="."]
+process_physics_priority = -20
+script = ExtResource("input")
+tuning = ExtResource("tuning")
+
+[node name="Quality" type="Node" parent="."]
+script = ExtResource("quality")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Snow" type="MeshInstance3D" parent="." node_paths=PackedStringArray("run")]
+cast_shadow = 0
+script = ExtResource("snow")
+run = NodePath("..")
+
+[node name="Scenery" type="Node3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("scenery")
+run = NodePath("..")
+
+[node name="Coins" type="MultiMeshInstance3D" parent="." node_paths=PackedStringArray("run")]
+cast_shadow = 0
+script = ExtResource("coins")
+run = NodePath("..")
+
+[node name="Signs" type="Node3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("signs")
+run = NodePath("..")
+
+[node name="Jets" type="Node3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("jets")
+run = NodePath("..")
+
+[node name="Birds" type="MultiMeshInstance3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("birds")
+run = NodePath("..")
+
+[node name="Rider" type="Node3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("rider")
+run = NodePath("..")
+
+[node name="Spray" type="MultiMeshInstance3D" parent="." node_paths=PackedStringArray("run")]
+cast_shadow = 0
+custom_aabb = AABB(-60, -60, -60, 120, 120, 120)
+multimesh = SubResource("spray_mesh")
+script = ExtResource("spray")
+run = NodePath("..")
+
+[node name="Camera" type="Camera3D" parent="." node_paths=PackedStringArray("run")]
+far = 520.0
+script = ExtResource("camera")
+run = NodePath("..")
+
+[node name="Air" type="Node3D" parent="." node_paths=PackedStringArray("run", "speed_lines")]
+script = ExtResource("air")
+run = NodePath("..")
+speed_lines = NodePath("../Overlay/SpeedLines")
+
+[node name="Overlay" type="CanvasLayer" parent="."]
+
+[node name="SpeedLines" type="Control" parent="Overlay"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("lines")
+
+[node name="Ui" type="Control" parent="Overlay" node_paths=PackedStringArray("run", "rider_view", "camera", "input")]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("ui")
+run = NodePath("../..")
+rider_view = NodePath("../../Rider")
+camera = NodePath("../../Camera")
+input = NodePath("../../SteerInput")

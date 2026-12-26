@@ -1,0 +1,102 @@
+class_name CoinLine
+extends RefCounted
+## Where the coins are and which ones the rider picks up. Pure rules with no nodes.
+## Coins come in groups: along the ice, across the snow, and in arcs after each jump.
+
+signal collected(slot: int)
+## The coins in the sky have new places.
+signal sky_filled
+
+## Coins on the slope.
+const COUNT: int = 96
+## Extra coins that wait in the sky during a jetpack flight. Their slots follow the others.
+const SKY: int = 40
+const GROUP: int = 8
+const GROUP_EVERY: float = 46.0
+const SPACING: float = 4.2
+const REACH_X: float = 2.8
+## A coin is taken this far in front of the rider, so that it is gone before they meet.
+const AHEAD: float = 1.6
+## The jetpack pulls coins in from all around.
+const JET_REACH: float = 7.0
+const JET_AHEAD: float = 9.0
+const REACH_Y: float = 3.2
+## In a jump, coins below the rider count too. From the camera they look like they are in the way.
+const REACH_DOWN: float = 10.0
+const BEHIND: float = 24.0
+
+## x, y, distance, and 1 while the coin is there.
+var spots: PackedVector4Array = []
+var taken: int = 0
+
+var _terrain: SlopeTerrain
+var _next_group: int = 0
+var _oldest: int = 0
+var _last_distance: float = 0.0
+
+
+func _init(terrain: SlopeTerrain) -> void:
+	_terrain = terrain
+	spots.resize(COUNT + SKY)
+	for slot: int in range(0, COUNT, GROUP):
+		_fill(slot)
+
+
+## Call after the rider has moved. Returns the slot that was refilled, or -1.
+func step(rider: SlopeRider) -> int:
+	# Groups can overlap near ramps, so every coin is checked, not only the next one in the list.
+	var flying: bool = rider.jet_left > 0.0
+	var reach_x: float = JET_REACH if flying else REACH_X
+	var reach_up: float = JET_REACH if flying else REACH_Y
+	var reach_down: float = JET_REACH if flying else REACH_DOWN
+	var to: float = rider.distance + (JET_AHEAD if flying else AHEAD)
+	for slot: int in COUNT + SKY:
+		var spot: Vector4 = spots[slot]
+		if spot.w > 0.0 and spot.z > _last_distance and spot.z <= to and absf(spot.x - rider.x) < reach_x and spot.y - 1.0 - rider.y < reach_up and rider.y - spot.y + 1.0 < reach_down:
+			spots[slot].w = 0.0
+			taken += 1
+			collected.emit(slot)
+	_last_distance = rider.distance
+	if spots[_oldest + GROUP - 1].z < rider.distance - BEHIND:
+		var refilled: int = _oldest
+		_fill(refilled)
+		_oldest = (_oldest + GROUP) % COUNT
+		return refilled
+	return -1
+
+
+## Lays a winding trail at flying height for a flight that starts here.
+func fill_sky(from: float, speed: float, seconds: float) -> void:
+	var first: float = from + speed * 1.1
+	var gap: float = maxf(4.0, speed * (seconds - 1.6) / SKY)
+	for i: int in SKY:
+		var along: float = first + i * gap
+		var across: float = clampf(_terrain.path_x(along) + 8.0 * sin(i * 0.26), -SlopeTerrain.HALF_WIDTH + 5.0, SlopeTerrain.HALF_WIDTH - 5.0)
+		spots[COUNT + i] = Vector4(across, _terrain.cruise(along) + 1.0, along, 1.0)
+	sky_filled.emit()
+
+
+## Sideways place of the sky trail at a distance.
+func sky_x(along: float) -> float:
+	for slot: int in range(COUNT, COUNT + SKY):
+		if spots[slot].z >= along:
+			return spots[slot].x
+	return _terrain.path_x(along)
+
+
+func _fill(slot: int) -> void:
+	var n: int = _next_group
+	_next_group += 1
+	var start: float = 34.0 + n * GROUP_EVERY + 8.0 * _terrain.roll(n, 70)
+	var jump: Vector3 = _terrain.kicker(floori((start + 30.0) / SlopeTerrain.KICKER_CELL))
+	var lip: float = jump.x + SlopeTerrain.KICKER_LENGTH
+	var arc: bool = jump.z > 0.0 and absf(lip - start) < GROUP_EVERY * 0.5
+	var lean: float = 0.0 if _terrain.roll(n, 71) < 0.75 else (_terrain.roll(n, 72) - 0.5) * 26.0
+	for i: int in GROUP:
+		var along: float = lip + 3.0 + i * SPACING if arc else start + i * SPACING
+		var across: float = jump.y if arc else clampf(_terrain.path_x(along) + lean, -19.0, 19.0)
+		var height: float = _terrain.height(across, along) + 1.0
+		if arc:
+			var t: float = i * SPACING / 44.0
+			height = maxf(height, _terrain.height(jump.y, lip - 0.5) + 1.0 + 10.0 * t - 10.0 * t * t)
+		spots[slot + i] = Vector4(across, height, along, 1.0)

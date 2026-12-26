@@ -1,0 +1,135 @@
+// Plays the web build in Chrome: start, steer, hop, pause, finish, buy an upgrade, reload, check the save.
+// Usage: node tools/web/slope.mjs <url> <output folder> [desktop|phone|tour|tree|stone]
+// "tree" and "stone" steer into the next one and check that the rider falls off.
+// "tour" follows the ice for a whole run and checks signs, ramps, flips, the jetpack and its birds.
+import { chromium } from 'playwright';
+import path from 'node:path';
+
+const [url = 'http://localhost:8060', out = '.', device = 'desktop'] = process.argv.slice(2);
+const phone = device === 'phone';
+const size = phone ? { width: 412, height: 915 } : { width: 1280, height: 720 };
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const context = await browser.newContext({ viewport: size, hasTouch: phone, isMobile: phone, deviceScaleFactor: phone ? 2 : 1 });
+const page = await context.newPage();
+const errors = [], failures = [], events = [];
+let state = {}, home = '', near = {};
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => {
+  const t = m.text();
+  if (m.type() === 'error') errors.push(t);
+  if (t.startsWith('TRACE state')) state = Object.fromEntries([...t.matchAll(/(\w+)=(-?[\d.]+)/g)].map((x) => [x[1], +x[2]]));
+  else if (t.startsWith('TRACE near')) near = Object.fromEntries([...t.matchAll(/(\w+)=(-?[\d.]+)/g)].map((x) => [x[1], +x[2]]));
+  else if (t.startsWith('TRACE ')) { events.push(t.slice(6)); if (t.startsWith('TRACE home')) home = t.slice(11); }
+});
+const wait = (ms) => page.waitForTimeout(ms);
+const seen = (start) => events.some((e) => e.startsWith(start));
+async function until(test, ms) { for (let t = 0; t < ms && !test(); t += 50) await wait(50); return test(); }
+const shot = (name) => page.screenshot({ path: path.join(out, `${device}-${name}.png`) });
+const check = (ok, what) => { console.log(ok ? 'PASS' : 'FAIL', what); if (!ok) failures.push(what); };
+
+await page.goto(`${url}/?trace`);
+check(await until(() => home, 30000), 'starts on the home screen');
+await wait(900); await shot('home');
+if (device === 'tree' || device === 'stone') {
+  await page.keyboard.press('Space');
+  let held = '', aim = 0, goal = 0;
+  // Another obstacle can be in the way, so allow a few rides.
+  for (let ride = 0; ride < 4; ride++) {
+  if (ride > 0) {
+    if (held) await page.keyboard.up(held);
+    held = ''; aim = 0; await wait(3300); home = ''; await page.keyboard.press('Space'); await until(() => home, 4000);
+    await wait(600); events.length = 0; near = {}; state = {}; await page.keyboard.press('Space');
+  }
+  for (let t = 0; t < 900 && !seen('finished'); t++) {
+    // Follow the ice until the wanted obstacle comes up with nothing else in front of it.
+    const other = device === 'tree' ? 'stone' : 'tree';
+    const free = (o) => !(near[`${o}d`] < near[`${device}d`] + 8 && Math.abs(near[o] - near[device]) < 9);
+    if (!(aim > (state.d ?? 0))) {
+      aim = 0; goal = state.path ?? 0;
+      if (near[device] !== undefined && near[`${device}d`] - (state.d ?? 0) < 90 && free(other) && free('crystal')) { aim = near[`${device}d`]; goal = near[device]; }
+    }
+    const off = goal - (state.x ?? 0) - (state.steer ?? 0) * 2.5;
+    const want = off > 0.7 ? 'ArrowRight' : off < -0.7 ? 'ArrowLeft' : '';
+    if (want !== held) { if (held) await page.keyboard.up(held); if (want) await page.keyboard.down(want); held = want; }
+    await wait(30);
+  }
+  if (events.some((e) => e.startsWith(`hit ${device}`))) break;
+  }
+  if (held) await page.keyboard.up(held);
+  const hit = events.find((e) => e.startsWith('hit')) ?? 'nothing hit';
+  check(events.some((e) => e.startsWith('crash')) && hit.includes(device), `the rider falls off (${hit})`);
+  await wait(250); await shot('fall1'); await wait(350); await shot('fall2'); await wait(700); await shot('fall3');
+  home = ''; await wait(2600); await shot('result'); await page.keyboard.press('Space');
+  check(await until(() => home, 4000), 'back at the start');
+} else if (device === 'tour') {
+  await page.keyboard.press('Space');
+  check(await until(() => seen('start'), 1500), 'starts');
+  let held = '', shots = 0, tries = 0, best = 0, before = -1, sky = 0, s0 = 0, slowest = 999, since = 0;
+  for (let t = 0; t < 1400 && !seen('finished'); t++) {
+    const off = (state.path ?? 0) - (state.x ?? 0);
+    if (state.v > 45) since = 1;
+    if (since && !seen('finished')) slowest = Math.min(slowest, state.v);
+    const want = t > 800 ? 'ArrowRight' : off > 1.2 ? 'ArrowRight' : off < -1.2 ? 'ArrowLeft' : '';
+    if (want !== held) { if (held) await page.keyboard.up(held); if (want) await page.keyboard.down(want); held = want; }
+    if (t % 8 === 0) await page.keyboard.press(tries++ % 2 ? 'ArrowUp' : 'ArrowDown');
+    if (!s0 && state.coins > 5 && !(state.jet > 0)) { s0 = 1; await shot('coins1'); await shot('coins2'); }
+    if (state.jet > 0 && state.jet < 4.6 - shots * 1.5 && shots < 3) await shot(`jet${++shots}`);
+    best = Math.max(best, state.d ?? 0);
+    if (state.jet > 0 && before < 0) before = state.coins;
+    if (state.jet > 0 && before >= 0 && events.filter((e) => e.startsWith('jetpack')).length === 1) sky = state.coins - before;
+    await wait(50);
+  }
+  if (held) await page.keyboard.up(held);
+  for (const [what, name] of [['sign', 'signs are passed'], ['flip back', 'a back flip'], ['flip front', 'a front flip'], ['jetpack', 'the jetpack is picked up'], ['ride away', 'the ride goes away for the flight'], ['ride back', 'the ride comes back'], ['finished', 'the run ends']]) check(seen(what), name);
+  check(slowest >= 45, `speed never dropped below ${slowest} m/s in ${Math.round(best)} m`);
+  check(sky >= 34, `${sky} of 40 sky coins collected in the first flight`);
+  await wait(3200); await shot('result');
+  console.log(events.filter((e) => /^(sign|flip|ramp|jetpack|ride|finished|crash)/.test(e)).join('\n'));
+} else if (phone) {
+  // Real touches, through the browser's own touch input.
+  const touch = await context.newCDPSession(page);
+  const send = (type, x, y) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await send('touchStart', 200, 330); await wait(60); await send('touchEnd');
+  check(await until(() => seen('start'), 1500), 'one tap starts');
+  await wait(1500); const from = state.x ?? 0;
+  await send('touchStart', 200, 600); for (let i = 1; i <= 6; i++) { await send('touchMove', 200 + i * 12, 600); await wait(30); }
+  await wait(400); check(state.steer > 0, 'drag right steers right'); await shot('ride');
+  await send('touchEnd');
+  await wait(200); check(state.steer === 0 && state.x !== from, 'letting go stops steering');
+  await page.touchscreen.tap(size.width - 38, 40);
+  check(await until(() => seen('paused=true'), 1000), 'pause button works'); await shot('paused');
+} else {
+  await page.keyboard.press('Space');
+  check(await until(() => seen('start'), 1500), 'Space starts');
+  check(!seen('hop'), 'the start press does not hop');
+  await wait(1500);
+  for (const [key, sign] of [['ArrowRight', 1], ['ArrowLeft', -1], ['KeyA', -1], ['KeyD', 1]]) {
+    await page.keyboard.down(key); await wait(350);
+    check(Math.sign(state.steer) === sign, `${key} steers`);
+    await page.keyboard.up(key); await wait(150);
+  }
+  await shot('ride');
+  for (let i = 0; i < 40 && !seen('hop'); i++) { await page.keyboard.press('Space'); await wait(80); }
+  check(seen('hop'), 'Space hops');
+  await page.keyboard.press('Escape'); await until(() => seen('paused=true'), 1000);
+  const stopped = state.d; await wait(400);
+  check(seen('paused=true') && state.d === stopped, 'Escape pauses'); await shot('paused');
+  await page.keyboard.press('KeyP'); await wait(400);
+  check(state.d > stopped, 'P resumes');
+  // Steer off the ice until something ends the run.
+  await page.keyboard.down('ArrowRight');
+  check(await until(() => seen('finished'), 60000), 'the run ends');
+  await page.keyboard.up('ArrowRight');
+  await wait(700); await shot('wipeout'); await wait(2700); await shot('result');
+  const money = JSON.parse(events.find((e) => e.startsWith('finished')).slice(9)).total;
+  home = ''; await page.keyboard.press('Space');
+  check(await until(() => home.includes(`coins=${money} `), 4000), `back at the start with ${money} coins`);
+  await wait(900); await shot('home-again');
+  // Reload like a returning player.
+  home = ''; await wait(1200); await page.reload();
+  check(await until(() => home.includes(`coins=${money} `), 30000), 'money is still there after closing the page');
+  await wait(900); await page.mouse.click(size.width * 0.66, size.height * 0.50); await wait(700); await shot('shop');
+}
+await context.close(); await browser.close();
+console.log(JSON.stringify({ home, failures, errors }));
+process.exit(failures.length || errors.length ? 1 : 0);

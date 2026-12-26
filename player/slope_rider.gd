@@ -1,0 +1,200 @@
+class_name SlopeRider
+extends RefCounted
+## Gliding, free steering, hills and airtime. Pure rules with no nodes, so tests and bots can run it.
+
+signal launched
+signal landed(impact: float, air_seconds: float)
+## Hit a tree or a rock: the rider falls off and the run is over.
+signal crashed
+signal jet_started
+signal jet_ended
+
+## Climb speed over the surface, in m/s, that counts as a launch.
+const LAUNCH_MARGIN: float = 0.12
+
+var distance: float = 0.0
+var x: float = 0.0
+var y: float = 0.0
+var side_velocity: float = 0.0
+var climb: float = 0.0
+var grounded: bool = true
+var air_seconds: float = 0.0
+var total_air_seconds: float = 0.0
+var forward_speed: float = 0.0
+## 0 on snow to 1 on ice. 0 in the air.
+var on_ice: float = 0.0
+var finished: bool = false
+var has_crashed: bool = false
+## Which way the rider is thrown: -1 left, 1 right.
+var crash_side: float = 1.0
+var elapsed: float = 0.0
+## Seconds of jetpack left. The rider flies while this is above 0.
+var jet_left: float = 0.0
+## Makes extra speed last longer. Comes from the ride and its upgrades.
+var glide: float = 1.0
+## Input: -1 full left to 1 full right.
+var steer: float = 0.0
+var diving: bool = false
+
+var _tuning: Tuning
+var _terrain: SlopeTerrain
+var _start_left: float = 0.0
+var _power: float = 1.0
+## Follows on_ice softly, so that crossing the edge of the ice is not a jerk.
+var _ice_part: float = 0.0
+
+
+func _init(tuning: Tuning, terrain: SlopeTerrain) -> void:
+	_tuning = tuning
+	_terrain = terrain
+	x = terrain.path_x(0.0)
+	y = terrain.height(x, 0.0)
+
+
+## Rolls off gently. Power is the ride's speed strength, and sets how fast the start gets.
+func start(power: float) -> void:
+	forward_speed = _tuning.roll_speed
+	_power = 1.0 + (power - 1.0) * _tuning.power_share
+	_start_left = _tuning.start_seconds
+
+
+func step(delta: float) -> void:
+	if finished:
+		return
+	elapsed += delta
+	_step_speed(delta)
+	_step_side(delta)
+	distance += forward_speed * delta
+	if jet_left > 0.0:
+		_step_jet(delta)
+	else:
+		_step_height(delta)
+
+
+func hop() -> bool:
+	if not grounded or finished:
+		return false
+	climb = maxf(climb, 0.0) + _tuning.hop_speed
+	_leave_ground()
+	return true
+
+
+## The speed that the ride always returns to. It only ever grows during a run.
+func cruise() -> float:
+	var late: float = smoothstep(0.0, _tuning.grow_seconds, elapsed)
+	_ice_part = lerpf(_ice_part, on_ice, 0.03) if grounded else _ice_part
+	return minf(lerpf(_tuning.cruise_speed, _tuning.cruise_speed_late, late) * _power + _tuning.ice_speed * _ice_part, _tuning.speed_cap)
+
+
+func boost() -> void:
+	forward_speed = minf(forward_speed + _tuning.pad_boost, _tuning.speed_cap)
+
+
+func start_jet() -> void:
+	if finished:
+		return
+	jet_left = _tuning.jet_seconds
+	_start_left = 0.0
+	if grounded:
+		_leave_ground()
+	jet_started.emit()
+
+
+## Seconds until the rider touches the snow, looking up to 4 s ahead.
+func air_time_left() -> float:
+	if grounded or jet_left > 0.0:
+		return 0.0
+	var fall: float = _gravity() * (_tuning.dive_gravity if diving else 1.0)
+	var t: float = 0.0
+	while t < 4.0:
+		t += 0.05
+		if y + climb * t - 0.5 * fall * t * t < _terrain.height(x, distance + forward_speed * t):
+			break
+	return t
+
+
+func crash(side: float = 1.0) -> void:
+	if finished:
+		return
+	crash_side = side
+	finished = true
+	has_crashed = true
+	crashed.emit()
+
+
+func _step_jet(delta: float) -> void:
+	jet_left -= delta
+	# A soft spring up to the flying height. The wanted climb already includes the mountain's own slope.
+	var follow: float = (_terrain.cruise(distance + 1.0) - _terrain.cruise(distance)) * forward_speed
+	var wanted: float = clampf((_terrain.cruise(distance) - y) * 2.2, -20.0, 24.0) + follow
+	climb = lerpf(climb, wanted, 1.0 - exp(-5.0 * delta))
+	y = maxf(y + climb * delta, _terrain.height(x, distance) + 0.5)
+	if jet_left <= 0.0:
+		jet_left = 0.0
+		air_seconds = 0.0
+		jet_ended.emit()
+
+
+func _step_speed(delta: float) -> void:
+	if jet_left > 0.0:
+		on_ice = 0.0
+		forward_speed = move_toward(forward_speed, maxf(_tuning.jet_speed, forward_speed), _tuning.jet_push * delta)
+		return
+	on_ice = _terrain.ice(x, distance) if grounded else 0.0
+	var goal: float = cruise()
+	if _start_left > 0.0:
+		_start_left -= delta
+		var part: float = 1.0 - maxf(_start_left, 0.0) / _tuning.start_seconds
+		forward_speed = lerpf(_tuning.roll_speed, goal, smoothstep(0.0, 1.0, part))
+		return
+	if forward_speed < goal:
+		forward_speed = minf(goal, forward_speed + _tuning.catch_up * delta)
+	else:
+		forward_speed = lerpf(forward_speed, goal, 1.0 - exp(-delta / (_tuning.fade_seconds * glide)))
+	if grounded:
+		forward_speed += maxf(0.0, -_terrain.slope_forward(x, distance)) * _tuning.downhill_pull * delta
+	forward_speed = minf(forward_speed, _tuning.speed_cap)
+
+
+func _step_side(delta: float) -> void:
+	var response: float = lerpf(_tuning.steer_response, _tuning.ice_steer_response, on_ice) if grounded else _tuning.jet_steer_response if jet_left > 0.0 else _tuning.air_steer_response
+	# Steering fades out as the sled comes to rest.
+	var reach: float = _tuning.side_speed * smoothstep(0.0, 26.0, forward_speed)
+	var wanted: float = clampf(steer, -1.0, 1.0) * reach
+	# The banks at the edges push back, so the rider curves away from them.
+	var over: float = maxf(0.0, absf(x) - SlopeTerrain.HALF_WIDTH + 3.0)
+	wanted -= signf(x) * over * 5.0
+	side_velocity = lerpf(side_velocity, wanted, 1.0 - exp(-delta / response))
+	x += side_velocity * delta
+
+
+func _step_height(delta: float) -> void:
+	var ground: float = _terrain.height(x, distance)
+	climb -= _gravity() * (_tuning.dive_gravity if diving and not grounded else 1.0) * delta
+	y += climb * delta
+	var surface_climb: float = _terrain.slope_forward(x, distance) * forward_speed + _terrain.slope_side(x, distance) * side_velocity
+	# Leave the snow when it drops away faster than the rider falls. Comparing heights is not
+	# enough: over one short step the gap is only millimetres, and hills would never launch.
+	var lifting: bool = climb > surface_climb + LAUNCH_MARGIN and y > ground if grounded else y > ground
+	if lifting:
+		if grounded:
+			_leave_ground()
+		air_seconds += delta
+		total_air_seconds += delta
+		return
+	var impact: float = maxf(0.0, surface_climb - climb)
+	y = ground
+	climb = surface_climb
+	if not grounded:
+		grounded = true
+		landed.emit(impact, air_seconds)
+
+
+func _gravity() -> float:
+	return _tuning.gravity * pow(maxf(1.0, forward_speed / _tuning.gravity_speed), _tuning.gravity_speed_power)
+
+
+func _leave_ground() -> void:
+	grounded = false
+	air_seconds = 0.0
+	launched.emit()

@@ -1,0 +1,196 @@
+[gd_resource type="Resource" script_class="Catalog" format=3]
+
+[ext_resource type="Script" path="res://data/catalog.gd" id="catalog"]
+[ext_resource type="Script" path="res://data/ride_def.gd" id="ride"]
+[ext_resource type="Script" path="res://data/character_def.gd" id="character"]
+
+[sub_resource type="Resource" id="timber"]
+script = ExtResource("ride")
+id = &"timber"
+title = "Old Timber"
+kind = &"sled"
+price = 0
+launch = 1.0
+glide = 1.0
+income = 1.0
+main_colour = Color(0.72, 0.42, 0.25, 1)
+second_colour = Color(0.9, 0.27, 0.33, 1)
+
+[sub_resource type="Resource" id="drift"]
+script = ExtResource("ride")
+id = &"drift"
+title = "Blue Drift"
+kind = &"board"
+price = 500
+launch = 1.08
+glide = 1.1
+income = 1.0
+main_colour = Color(0.22, 0.55, 0.95, 1)
+second_colour = Color(1, 1, 1, 1)
+
+[sub_resource type="Resource" id="birch"]
+script = ExtResource("ride")
+id = &"birch"
+title = "Birch Skis"
+kind = &"skis"
+price = 1200
+launch = 1.05
+glide = 1.28
+income = 1.05
+main_colour = Color(0.93, 0.8, 0.58, 1)
+second_colour = Color(0.2, 0.62, 0.55, 1)
+
+[sub_resource type="Resource" id="racer"]
+script = ExtResource("ride")
+id = &"racer"
+title = "Red Racer"
+kind = &"sled"
+price = 2500
+launch = 1.24
+glide = 1.15
+income = 1.1
+main_colour = Color(0.93, 0.22, 0.26, 1)
+second_colour = Color(1, 0.85, 0.3, 1)
+
+[sub_resource type="Resource" id="sunset"]
+script = ExtResource("ride")
+id = &"sunset"
+title = "Sunset Carver"
+kind = &"board"
+price = 4000
+launch = 1.2
+glide = 1.32
+income = 1.2
+main_colour = Color(1, 0.52, 0.22, 1)
+second_colour = Color(0.98, 0.3, 0.5, 1)
+
+[sub_resource type="Resource" id="glacier"]
+script = ExtResource("ride")
+id = &"glacier"
+title = "Glacier Blades"
+kind = &"skis"
+price = 6000
+launch = 1.22
+glide = 1.55
+income = 1.2
+main_colour = Color(0.35, 0.83, 0.95, 1)
+second_colour = Color(0.12, 0.25, 0.55, 1)
+
+[sub_resource type="Resource" id="owl"]
+script = ExtResource("ride")
+id = &"owl"
+title = "Night Owl"
+kind = &"board"
+price = 8500
+launch = 1.36
+glide = 1.45
+income = 1.35
+main_colour = Color(0.3, 0.22, 0.58, 1)
+second_colour = Color(1, 0.8, 0.3, 1)
+
+[sub_resource type="Resource" id="frost"]
+script = ExtResource("ride")
+id = &"frost"
+title = "Frost Runner"
+kind = &"sled"
+price = 12000
+launch = 1.5
+glide = 1.5
+income = 1.4
+main_colour = Color(0.8, 0.93, 1, 1)
+second_colour = Color(0.25, 0.5, 0.95, 1)
+
+[sub_resource type="Resource" id="comet"]
+script = ExtResource("ride")
+id = &"comet"
+title = "Comet Skis"
+kind = &"skis"
+price = 16000
+launch = 1.48
+glide = 1.75
+income = 1.55
+main_colour = Color(0.98, 0.35, 0.62, 1)
+second_colour = Color(1, 0.9, 0.45, 1)
+
+[sub_resource type="Resource" id="aurora"]
+script = ExtResource("ride")
+id = &"aurora"
+title = "Aurora"
+kind = &"board"
+price = 20000
+launch = 1.6
+glide = 1.85
+income = 1.75
+main_colour = Color(0.2, 0.9, 0.7, 1)
+second_colour = Color(0.55, 0.35, 0.98, 1)
+
+[sub_resource type="Resource" id="c_pip"]
+script = ExtResource("character")
+id = &"pip"
+title = "Pip"
+species = &"fox"
+price = 0
+fur = Color(0.96, 0.5, 0.2, 1)
+belly = Color(1, 0.93, 0.83, 1)
+coat = Color(0.12, 0.42, 0.5, 1)
+scarf = Color(0.98, 0.8, 0.24, 1)
+
+[sub_resource type="Resource" id="c_bruno"]
+script = ExtResource("character")
+id = &"bruno"
+title = "Bruno"
+species = &"bear"
+price = 800
+fur = Color(0.58, 0.38, 0.27, 1)
+belly = Color(0.9, 0.74, 0.58, 1)
+coat = Color(0.8, 0.22, 0.26, 1)
+scarf = Color(0.95, 0.95, 1, 1)
+
+[sub_resource type="Resource" id="c_mochi"]
+script = ExtResource("character")
+id = &"mochi"
+title = "Mochi"
+species = &"bunny"
+price = 2000
+fur = Color(0.97, 0.95, 0.98, 1)
+belly = Color(1, 0.8, 0.86, 1)
+coat = Color(0.52, 0.42, 0.86, 1)
+scarf = Color(1, 0.55, 0.66, 1)
+
+[sub_resource type="Resource" id="c_olive"]
+script = ExtResource("character")
+id = &"olive"
+title = "Olive"
+species = &"owl"
+price = 4500
+fur = Color(0.45, 0.5, 0.72, 1)
+belly = Color(0.93, 0.9, 0.82, 1)
+coat = Color(0.98, 0.62, 0.25, 1)
+scarf = Color(0.25, 0.75, 0.68, 1)
+
+[sub_resource type="Resource" id="c_bolt"]
+script = ExtResource("character")
+id = &"bolt"
+title = "Bolt"
+species = &"robot"
+price = 9000
+fur = Color(0.78, 0.84, 0.9, 1)
+belly = Color(0.2, 0.9, 0.95, 1)
+coat = Color(0.24, 0.3, 0.44, 1)
+scarf = Color(1, 0.72, 0.2, 1)
+
+[sub_resource type="Resource" id="c_ember"]
+script = ExtResource("character")
+id = &"ember"
+title = "Ember"
+species = &"dragon"
+price = 15000
+fur = Color(0.22, 0.68, 0.52, 1)
+belly = Color(1, 0.86, 0.5, 1)
+coat = Color(0.55, 0.2, 0.42, 1)
+scarf = Color(1, 0.42, 0.25, 1)
+
+[resource]
+script = ExtResource("catalog")
+rides = Array[ExtResource("ride")]([SubResource("timber"), SubResource("drift"), SubResource("birch"), SubResource("racer"), SubResource("sunset"), SubResource("glacier"), SubResource("owl"), SubResource("frost"), SubResource("comet"), SubResource("aurora")])
+characters = Array[ExtResource("character")]([SubResource("c_pip"), SubResource("c_bruno"), SubResource("c_mochi"), SubResource("c_olive"), SubResource("c_bolt"), SubResource("c_ember")])
