@@ -3,6 +3,7 @@ extends Control
 ## Puts the screens together, places them for phone or laptop, and moves between them.
 
 const EASE_SECONDS: float = 0.22
+const FADE: Color = Color(0.86, 0.95, 1.0)
 
 @export var run: SlopeRun
 @export var rider_view: RiderView
@@ -47,6 +48,8 @@ func _ready() -> void:
 	_arrange()
 	_show(_home)
 	_keep_web_copy_fresh()
+	# While the scene is swapped nothing is drawn, so the empty picture has to look like the fade.
+	RenderingServer.set_default_clear_color(FADE)
 	_fade.color.a = 1.0
 	create_tween().tween_property(_fade, "color:a", 0.0, 0.25)
 
@@ -149,7 +152,7 @@ func _build() -> void:
 		_safe.add_child(part)
 	_build_pause()
 	_fade = ColorRect.new()
-	_fade.color = Color(0.86, 0.95, 1.0, 0.0)
+	_fade.color = Color(FADE, 0.0)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_fade)

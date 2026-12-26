@@ -21,6 +21,8 @@ func _initialize() -> void:
 func _play(profile: Profile) -> void:
 	await _wait(0.8)
 	_check(_run().state == SlopeRun.State.HOME, "starts on the home screen")
+	var fade: ColorRect = _run().get_node("Overlay/Ui").get("_fade") as ColorRect
+	_check(RenderingServer.get_default_clear_color().is_equal_approx(Color(fade.color, 1.0)), "the empty picture between two rides has the colour of the fade")
 
 	await _click("Characters")
 	await _click("Bruno")

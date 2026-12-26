@@ -4,6 +4,9 @@ extends MultiMeshInstance3D
 
 const COUNT: int = 11
 
+## Kept between rides. Otherwise every return to the start would prepare the shader again.
+const SHADER: Shader = preload("res://vfx/shaders/bird.gdshader")
+
 @export var run: SlopeRun
 
 ## 0 far away, 1 beside the rider.
@@ -20,7 +23,7 @@ func _ready() -> void:
 	multimesh.mesh = MeshKit.bird()
 	multimesh.instance_count = COUNT
 	var material: ShaderMaterial = ShaderMaterial.new()
-	material.shader = load("res://vfx/shaders/bird.gdshader") as Shader
+	material.shader = SHADER
 	material_override = material
 	custom_aabb = AABB(Vector3(-150, -150, -150), Vector3(300, 300, 300))
 	_places.resize(COUNT)

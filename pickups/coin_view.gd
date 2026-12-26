@@ -4,6 +4,9 @@ extends MultiMeshInstance3D
 
 const POP_SECONDS: float = 0.16
 
+## Kept between rides. Otherwise every return to the start would prepare the shader again.
+const SHADER: Shader = preload("res://vfx/shaders/coin.gdshader")
+
 @export var run: SlopeRun
 
 var _anchor: float = 0.0
@@ -18,7 +21,7 @@ func _ready() -> void:
 	multimesh.mesh = kit.done()
 	multimesh.instance_count = CoinLine.COUNT + CoinLine.SKY
 	var material: ShaderMaterial = ShaderMaterial.new()
-	material.shader = load("res://vfx/shaders/coin.gdshader") as Shader
+	material.shader = SHADER
 	material_override = material
 	custom_aabb = AABB(Vector3(-60, -120, -1200), Vector3(120, 240, 1300))
 	run.coins.collected.connect(func(slot: int) -> void: _pops[slot] = 0.0)

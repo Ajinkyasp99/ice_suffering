@@ -9,6 +9,9 @@ const BEHIND: int = 14
 const HALF_COLUMNS: int = 48
 const TRAIL_ROWS: int = 256
 
+## Kept between rides. Otherwise every return to the start would prepare the shader again.
+const SHADER: Shader = preload("res://vfx/shaders/snow.gdshader")
+
 @export var run: SlopeRun
 
 var _material: ShaderMaterial = ShaderMaterial.new()
@@ -25,7 +28,7 @@ func _ready() -> void:
 	_trail_from = Vector4(run.rider.x, 0.0, 1.0, 0.0)
 	custom_aabb = AABB(Vector3(-120, -120, -420), Vector3(240, 240, 480))
 	_trail_texture = ImageTexture.create_from_image(_trail)
-	_material.shader = load("res://vfx/shaders/snow.gdshader") as Shader
+	_material.shader = SHADER
 	_material.set_shader_parameter("noise_map", load("res://vfx/snow_noise.png"))
 	_material.set_shader_parameter("trail_map", _trail_texture)
 	# After the scenery, so that snow behind trees is not painted.
