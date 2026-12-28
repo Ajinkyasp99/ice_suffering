@@ -9,7 +9,7 @@ uniform float travelled; // distance, wrapped at 256
 uniform float fallen = 0.0;
 uniform vec4 fallen_spots = vec4(0.0);
 uniform vec4 rider; // x, y, ground height, 1 when touching
-uniform sampler2D noise_map : repeat_enable, filter_linear_mipmap;
+uniform sampler2D noise_map : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D trail_map : repeat_enable, filter_linear; // one row per metre: x, strength, half width, ice
 
 const float RATES[8] = float[](0.0266236, 0.0747998, 0.0103003, 0.0849079, 0.0116355, 0.0238904, 0.0161107, 0.00826735);
@@ -73,6 +73,9 @@ void vertex() {
 void fragment() {
 	float along = travelled + at.z;
 	vec2 ground = vec2(at.x, along);
+	// Taken here, because inside an "if" the graphics card cannot work them out.
+	vec2 right = dFdx(ground);
+	vec2 down = dFdy(ground);
 	vec3 drift = texture(noise_map, ground / 64.0).rgb;
 	float streak = texture(noise_map, vec2(at.x / 16.0, along / 128.0)).r;
 	float light = half_light(slope_normal + vec3((drift.r - 0.5) * 0.5, 0.0, (streak - 0.5) * 0.35));
@@ -80,12 +83,12 @@ void fragment() {
 	vec3 snow = mix(to_linear(vec3(0.68, 0.84, 0.95)), to_linear(vec3(0.95, 0.985, 1.0)), light);
 
 	// Blue ice: long pale cracks, a second set deeper down, and a glancing reflection of the sky.
-	float ice = smoothstep(0.25, 0.75, ice_at(at.x, at.z) + (drift.r - 0.5) * 0.7);
+	float ice = smoothstep(0.36, 0.64, ice_at(at.x, at.z) + (drift.r - 0.5) * 0.7);
 	vec3 colour = snow;
 	if (ice > 0.0) {
 		vec2 deep = ground + VIEW.xy * 0.6;
-		float crack = 1.0 - smoothstep(0.0, 0.055, texture(noise_map, ground / 32.0).g);
-		float buried = 1.0 - smoothstep(0.0, 0.16, texture(noise_map, deep / 21.333 + 0.37).g);
+		float crack = 1.0 - smoothstep(0.0, 0.055, textureGrad(noise_map, ground / 32.0, right / 32.0, down / 32.0).g);
+		float buried = 1.0 - smoothstep(0.0, 0.16, textureGrad(noise_map, deep / 21.333 + 0.37, right / 21.333, down / 21.333).g);
 		float glance = pow(1.0 - clamp(VIEW.z, 0.0, 1.0), 2.0);
 		vec3 ice_colour = mix(to_linear(vec3(0.42, 0.64, 0.85)), to_linear(vec3(0.68, 0.86, 0.97)), light * 0.6 + streak * 0.5);
 		ice_colour = mix(ice_colour, to_linear(vec3(0.72, 0.89, 0.98)), buried * 0.5);
@@ -112,7 +115,7 @@ void fragment() {
 
 	// Sparkle, only close to the camera.
 	if (far < 45.0) {
-		float glint = step(0.985, texture(noise_map, ground / 5.0).b) * (1.0 - smoothstep(12.0, 45.0, far));
+		float glint = smoothstep(0.95, 0.99, textureGrad(noise_map, ground / 16.0, right / 16.0, down / 16.0).b) * (1.0 - smoothstep(12.0, 45.0, far));
 		colour += glint * 0.35 * (1.0 - ice);
 	}
 
@@ -127,5 +130,5 @@ void fragment() {
 		colour *= 1.0 - 0.42 * fallen * (1.0 - smoothstep(0.3, 1.3, near));
 	}
 
-	ALBEDO = mix(colour, HAZE, haze);
+	ALBEDO = SCREEN(mix(colour, HAZE, haze));
 }

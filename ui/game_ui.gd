@@ -47,11 +47,12 @@ func _ready() -> void:
 			toggle_pause())
 	_arrange()
 	_show(_home)
+	RideHud.warm_up(self)
 	_keep_web_copy_fresh()
 	# While the scene is swapped nothing is drawn, so the empty picture has to look like the fade.
 	RenderingServer.set_default_clear_color(FADE)
-	_fade.color.a = 1.0
-	create_tween().tween_property(_fade, "color:a", 0.0, 0.25)
+	_fade.modulate.a = 1.0
+	create_tween().tween_property(_fade, "modulate:a", 0.0, 0.25)
 
 
 func _notification(what: int) -> void:
@@ -146,13 +147,17 @@ func _build() -> void:
 	_result.again.connect(_restart)
 	_hud = RideHud.new()
 	_hud.run = run
+	_hud.input = input
 	_hud.pause_pressed.connect(toggle_pause)
 	for part: Control in [_hud, _home, _shop, _result]:
 		part.visible = false
 		_safe.add_child(part)
 	_build_pause()
 	_fade = ColorRect.new()
-	_fade.color = Color(FADE, 0.0)
+	_fade.color = Color(FADE, 1.0)
+	# "modulate", because the engine skips things that it makes invisible. A clear colour would still be drawn,
+	# over the whole screen and in every picture.
+	_fade.modulate.a = 0.0
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_fade)
@@ -304,7 +309,7 @@ func _restart() -> void:
 		return
 	_leaving = true
 	var tween: Tween = create_tween()
-	tween.tween_property(_fade, "color:a", 1.0, 0.16)
+	tween.tween_property(_fade, "modulate:a", 1.0, 0.16)
 	tween.tween_callback(func() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())

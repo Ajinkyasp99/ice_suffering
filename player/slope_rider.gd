@@ -42,6 +42,9 @@ var _start_left: float = 0.0
 var _power: float = 1.0
 ## Follows on_ice softly, so that crossing the edge of the ice is not a jerk.
 var _ice_part: float = 0.0
+## Sideways push in m/s each second, and how quickly the ride answers. Both change softly.
+var _push: float = 0.0
+var _answer: float = 0.0
 
 
 func _init(tuning: Tuning, terrain: SlopeTerrain) -> void:
@@ -158,13 +161,15 @@ func _step_speed(delta: float) -> void:
 
 func _step_side(delta: float) -> void:
 	var response: float = lerpf(_tuning.steer_response, _tuning.ice_steer_response, on_ice) if grounded else _tuning.jet_steer_response if jet_left > 0.0 else _tuning.air_steer_response
+	_answer = lerpf(_answer, response, 1.0 - exp(-delta / 0.12)) if _answer > 0.0 else response
 	# Steering fades out as the sled comes to rest.
 	var reach: float = _tuning.side_speed * smoothstep(0.0, 26.0, forward_speed)
 	var wanted: float = clampf(steer, -1.0, 1.0) * reach
 	# The banks at the edges push back, so the rider curves away from them.
 	var over: float = maxf(0.0, absf(x) - SlopeTerrain.HALF_WIDTH + 3.0)
 	wanted -= signf(x) * over * 5.0
-	side_velocity = lerpf(side_velocity, wanted, 1.0 - exp(-delta / response))
+	_push = lerpf(_push, (wanted - side_velocity) / _answer, 1.0 - exp(-delta / _tuning.steer_ease))
+	side_velocity += _push * delta
 	x += side_velocity * delta
 
 

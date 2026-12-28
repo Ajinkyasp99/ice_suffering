@@ -31,6 +31,12 @@ func _draw() -> void:
 	var centre: Vector2 = size * Vector2(0.5, 0.40)
 	var reach: float = size.length() * 0.62
 	var shown: int = roundi(COUNT * clampf(amount * 1.3, 0.0, 1.0))
+	if shown == 0 or amount < 0.01:
+		return
+	# All in one go: a draw call for every line costs phones more than the lines themselves.
+	var corners: PackedVector2Array = []
+	var colours: PackedColorArray = []
+	var faces: PackedInt32Array = []
 	for i: int in shown:
 		var way: Vector2 = Vector2.from_angle(_angle[i])
 		var from: float = reach * lerpf(0.30, 0.85, _age[i])
@@ -38,5 +44,8 @@ func _draw() -> void:
 		var side: Vector2 = way.orthogonal() * size.length() * 0.0016 * (0.6 + _age[i])
 		var tip: Vector2 = centre + way * from
 		var end: Vector2 = centre + way * (from + length)
-		var glow: float = sin(_age[i] * PI) * amount * 0.6
-		draw_primitive([tip, end + side, end - side], [Color(1, 1, 1, 0), Color(1, 1, 1, glow), Color(1, 1, 1, glow)], [])
+		var glow: Color = Color(1, 1, 1, sin(_age[i] * PI) * amount * 0.6)
+		corners.append_array([tip, end + side, end - side])
+		colours.append_array([Color(1, 1, 1, 0), glow, glow])
+		faces.append_array([i * 3, i * 3 + 1, i * 3 + 2])
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), faces, corners, colours)

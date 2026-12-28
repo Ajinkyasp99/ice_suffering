@@ -18,7 +18,10 @@ var _kind: StringName
 var _shown: String = ""
 var _yaw: float = PI
 var _pitch: float = 0.0
+var _bank: float = 0.0
 var _air: float = 0.0
+## Follows the ice softly: at the edge and at take-off it changes from one step to the next.
+var _ice: float = 0.0
 var _squash: float = 0.0
 var _squash_speed: float = 0.0
 var _pack: JetPack
@@ -69,7 +72,10 @@ func _process(delta: float) -> void:
 		return
 	var rider: SlopeRider = run.rider
 	var riding: bool = run.state == SlopeRun.State.RIDING
-	var bank: float = rider.side_velocity / run.tuning.side_speed
+	# Leans a little ahead of the turn, so that the body answers the finger at once.
+	var lean: float = lerpf(run.view_side / run.tuning.side_speed, rider.steer, 0.35) if riding else 0.0
+	_bank = lerpf(_bank, lean, 1.0 - exp(-20.0 * delta))
+	var bank: float = _bank
 	position = Vector3(run.view_x, run.view_y + 0.05, 0.0)
 
 	var facing_home: float = PI + 0.42 + sin(_clock * 0.8) * 0.10 + turn_offset
@@ -93,7 +99,8 @@ func _process(delta: float) -> void:
 	_place_vehicle()
 	var flip: float = run.flips.view_turn(Engine.get_physics_interpolation_fraction())
 	# Ice slides: the ride points further into the turn than it travels.
-	var drift: float = 1.0 + 0.55 * rider.on_ice
+	_ice = lerpf(_ice, rider.on_ice, 1.0 - exp(-8.0 * delta))
+	var drift: float = 1.0 + 0.55 * _ice
 	rotation = Vector3(_pitch, _yaw - bank * 0.55 * drift, -bank * (0.5 + 0.35 * _fly))
 	if flip != 0.0:
 		# Turn around the middle of the body, not around the feet.

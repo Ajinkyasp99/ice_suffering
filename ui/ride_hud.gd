@@ -9,6 +9,9 @@ const SIGN_TEXT: Dictionary[StringName, String] = {
 }
 
 @export var run: SlopeRun
+@export var input: SteerInput
+
+static var _warm: bool = false
 
 var _distance: Label
 var _note: Label
@@ -27,6 +30,9 @@ var _jet_bar: ProgressBar
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ring: TouchRing = TouchRing.new()
+	ring.input = input
+	add_child(ring)
 	_distance = UiKit.outlined("0 m", 88)
 	_note = UiKit.outlined("", 56, UiKit.GOLD)
 	for line: Label in [_distance, _note]:
@@ -96,6 +102,22 @@ func _ready() -> void:
 	run.rider.landed.connect(func(_impact: float, seconds: float) -> void:
 		if seconds > 1.0 and _note_left < 0.4:
 			_say("%.1f s in the air" % seconds))
+
+
+## Draws every letter of the ride display once, almost invisibly, while the start screen is up.
+## Drawing a big outlined letter for the first time takes long enough to be felt in the first seconds of a ride.
+static func warm_up(parent: Control) -> void:
+	if _warm:
+		return
+	_warm = true
+	var letters: String = "0123456789.,!/ mkhs" + "".join(SIGN_TEXT.values()) + "Boost!Fly!Back flip!Front flips!New best!Swipe up or down to flipJetpackin the air"
+	var box: Control = Control.new()
+	box.modulate.a = 0.012
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for size_: int in [88, 56, 52, 44]:
+		box.add_child(UiKit.outlined(letters, size_))
+	parent.add_child(box)
+	parent.get_tree().create_timer(0.3).timeout.connect(box.queue_free)
 
 
 func _process(delta: float) -> void:

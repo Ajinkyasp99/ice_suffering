@@ -42,11 +42,14 @@ var locked: bool = false
 var view_distance: float = 0.0
 var view_x: float = 0.0
 var view_y: float = 0.0
+## Sideways speed, for leaning into turns.
+var view_side: float = 0.0
 ## 0 when slow, 1 at the speed cap.
 var pace: float = 0.0
 
 var _previous_x: float = 0.0
 var _previous_y: float = 0.0
+var _previous_side: float = 0.0
 var _signs: TrailSigns
 var _signs_to: float = 0.0
 var _trace_wait: float = 0.0
@@ -125,9 +128,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	previous_distance = rider.distance
-	_previous_x = rider.x
-	_previous_y = rider.y
+	remember()
 	if state == State.RIDING:
 		rider.steer = _input.steer
 		rider.diving = _input.diving
@@ -147,12 +148,25 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	Engine.time_scale = slow.step(delta / Engine.time_scale)
-	var part: float = Engine.get_physics_interpolation_fraction()
+	blend(Engine.get_physics_interpolation_fraction())
+	var fast: float = clampf(inverse_lerp(tuning.fov_low_speed, tuning.speed_cap, rider.forward_speed), 0.0, 1.0)
+	pace = fast if state == State.RIDING else 0.0
+
+
+## Keeps the values of the last step, which drawing blends with the new ones.
+func remember() -> void:
+	previous_distance = rider.distance
+	_previous_x = rider.x
+	_previous_y = rider.y
+	_previous_side = rider.side_velocity
+
+
+## Sets everything that is drawn to a moment between the last two steps, 0 to 1.
+func blend(part: float) -> void:
 	view_distance = lerpf(previous_distance, rider.distance, part)
 	view_x = lerpf(_previous_x, rider.x, part)
 	view_y = lerpf(_previous_y, rider.y, part)
-	var fast: float = clampf(inverse_lerp(tuning.fov_low_speed, tuning.speed_cap, rider.forward_speed), 0.0, 1.0)
-	pace = fast if state == State.RIDING else 0.0
+	view_side = lerpf(_previous_side, rider.side_velocity, part)
 
 
 func _find_signs() -> void:

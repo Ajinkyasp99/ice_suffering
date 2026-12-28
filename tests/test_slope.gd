@@ -202,21 +202,66 @@ func test_touch_steering() -> void:
 	input.tuning = _tuning
 	input.press(0, Vector2(500, 900))
 	input.drag(0, Vector2(575, 900), 1000.0)
-	input._physics_process(TICK)
-	check_near(input.steer, 0.5, 0.001, "half reach")
+	_settle(input)
+	check_near(input.steer, SteerInput.shape(75.0 / (_tuning.steer_reach * 1000.0)), 0.01, "part of the reach")
+	check(input.steer > 0.2 and input.steer < 0.45, "a small movement is a small turn (%.2f)" % input.steer)
 	input.drag(0, Vector2(900, 900), 1000.0)
-	input._physics_process(TICK)
-	check_near(input.steer, 1.0, 0.001, "clamped")
-	input.drag(0, Vector2(750, 900), 1000.0)
-	input._physics_process(TICK)
-	check_near(input.steer, 0.0, 0.001, "turning back reacts at once")
+	_settle(input)
+	check_near(input.steer, 1.0, 0.01, "clamped")
+	input.drag(0, Vector2(900 - _tuning.steer_reach * 1000.0, 900), 1000.0)
+	_settle(input)
+	check_near(input.steer, 0.0, 0.01, "turning back reacts at once")
 	input.drag(1, Vector2(0, 900), 1000.0)
-	input._physics_process(TICK)
-	check_near(input.steer, 0.0, 0.001, "second finger ignored")
+	_settle(input)
+	check_near(input.steer, 0.0, 0.01, "second finger ignored")
 	input.release(0)
-	input._physics_process(TICK)
-	check_near(input.steer, 0.0, 0.001, "released")
+	_settle(input)
+	check_near(input.steer, 0.0, 0.01, "released")
 	input.free()
+
+
+func _settle(input: SteerInput) -> void:
+	for i: int in 12:
+		input._physics_process(TICK)
+
+
+func test_a_thumb_that_steers_in_a_curve_does_not_flip() -> void:
+	var input: SteerInput = SteerInput.new()
+	input.tuning = _tuning
+	var tricks: Array[int] = [0]
+	input.hop_pressed.connect(func() -> void: tricks[0] += 1)
+	input.dive_pressed.connect(func() -> void: tricks[0] += 1)
+	input.press(0, Vector2(500, 900))
+	for i: int in 240:
+		var swing: float = sin(i * TAU / 80.0)
+		input._process(TICK)
+		input.drag(0, Vector2(500 + 220 * swing, 900 + 150 * swing * swing), 1000.0)
+	check_equal(tricks[0], 0, "hops and dives while only steering")
+	input.free()
+
+
+func test_a_quick_pull_down_dives() -> void:
+	var input: SteerInput = SteerInput.new()
+	input.tuning = _tuning
+	var dives: Array[int] = [0]
+	input.dive_pressed.connect(func() -> void: dives[0] += 1)
+	input.press(0, Vector2(500, 900))
+	for i: int in 12:
+		input._process(TICK)
+		input.drag(0, Vector2(500, 900 + i * 22), 1000.0)
+	check_equal(dives[0], 1, "dives from one pull")
+	input.free()
+
+
+func test_steering_feels_the_same_on_snow_ice_and_air() -> void:
+	var slowest: float = maxf(_tuning.ice_steer_response, maxf(_tuning.air_steer_response, _tuning.jet_steer_response))
+	check(slowest < _tuning.steer_response * 1.6, "no surface is much slower than another")
+
+
+func test_a_phone_keeps_the_rider_near_the_middle() -> void:
+	for half: float in [4.5, 7.0, 16.0]:
+		var lag: float = _tuning.side_speed / SlopeCamera.follow_rate(half, _tuning.side_speed)
+		check(lag / half <= 0.25, "at most a quarter of the way to the edge (%.2f at %.1f m)" % [lag / half, half])
 
 
 func test_flick_up_hops_once() -> void:
