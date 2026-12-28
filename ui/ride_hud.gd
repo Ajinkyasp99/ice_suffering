@@ -10,6 +10,9 @@ const SIGN_TEXT: Dictionary[StringName, String] = {
 }
 ## From this far before the best distance, a tag counts down.
 const BEST_NEAR: float = 500.0
+## The ghost has a tag up to this many metres away. New numbers come a few times a second, so that they can be read.
+const GHOST_NEAR: float = 300.0
+const GHOST_EVERY: float = 0.2
 const DISTANCE_SIZE: float = 38.0
 const NOTE_SIZE: float = 30.0
 const LOUD_SIZE: float = 64.0
@@ -30,6 +33,9 @@ var _meter: Meter
 var _meter_text: Label
 var _best_tag: PanelContainer
 var _best_text: Label
+var _ghost_tag: PanelContainer
+var _ghost_text: Label
+var _ghost_wait: float = 0.0
 var _magnet: PanelContainer
 var _magnet_text: Label
 var _shield: PanelContainer
@@ -74,7 +80,7 @@ static func warm_up(parent: Control) -> void:
 		box.add_child(UiKit.outlined(letters, size_))
 	box.add_child(UiKit.outlined("Rush!Avalanche!New best!", LOUD_SIZE))
 	box.add_child(UiKit.outlined("Coins count doubleStay on the iceGo further", 22))
-	box.add_child(UiKit.label("0123456789 Best in mMagnetShield1 hits", 16, Color.WHITE))
+	box.add_child(UiKit.label("0123456789 Best in mMagnetShield1 hitsGhost ahead behind Last beside you", 16, Color.WHITE))
 	parent.add_child(box)
 	parent.get_tree().create_timer(0.3).timeout.connect(box.queue_free)
 
@@ -139,7 +145,14 @@ func _build_tags() -> void:
 	_magnet = UiKit.tag(&"magnet", "")
 	_magnet_text = _text_of(_magnet)
 	_shield = UiKit.tag(&"shield", "Shield")
-	_put_right(_best_tag, 132)
+	_ghost_tag = UiKit.tag(&"ghost", "")
+	_ghost_text = _text_of(_ghost_tag)
+	var race: VBoxContainer = UiKit.column(8)
+	race.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for tag: PanelContainer in [_ghost_tag, _best_tag]:
+		tag.size_flags_horizontal = Control.SIZE_SHRINK_END
+		race.add_child(tag)
+	_put_right(race, 132)
 	var powers: VBoxContainer = UiKit.column(8)
 	powers.alignment = BoxContainer.ALIGNMENT_BEGIN
 	for tag: PanelContainer in [_magnet, _shield]:
@@ -148,7 +161,7 @@ func _build_tags() -> void:
 	# Under the coins. Lower down, a rider at the side of the screen would be behind them.
 	powers.position = Vector2(0.0, UiKit.px(132))
 	add_child(powers)
-	for tag: PanelContainer in [_best_tag, _magnet, _shield]:
+	for tag: PanelContainer in [_ghost_tag, _best_tag, _magnet, _shield]:
 		tag.visible = false
 
 
@@ -215,6 +228,7 @@ func _process(delta: float) -> void:
 	var to_best: float = run.best - run.view_distance
 	_best_tag.visible = run.best > 60 and to_best > 0.0 and to_best < BEST_NEAR
 	_best_text.text = "Best in %d m" % (ceili(to_best / 10.0) * 10)
+	_show_ghost(delta)
 	_magnet.visible = run.powers.magnet_left > 0.0
 	_magnet_text.text = "Magnet %d s" % ceili(run.powers.magnet_left)
 	_shield.visible = run.powers.shield
@@ -230,6 +244,22 @@ func _process(delta: float) -> void:
 	_glow.size = get_viewport_rect().size
 	if _debug.visible:
 		_debug.text = "%d fps  %d%%" % [Engine.get_frames_per_second(), roundi(get_viewport().scaling_3d_scale * 100.0)]
+
+
+## How far the ghost is away. It has no tag any more when its ride is over.
+func _show_ghost(delta: float) -> void:
+	_ghost_wait -= delta
+	if _ghost_wait > 0.0:
+		return
+	_ghost_wait = GHOST_EVERY
+	var gap: float = run.ghost_gap()
+	_ghost_tag.visible = not run.ghost_over() and absf(gap) <= GHOST_NEAR
+	if not _ghost_tag.visible:
+		return
+	# Until the best is beaten once, an old save only has a ghost of a shorter ride.
+	var title: String = "Ghost" if run.ghost.distance >= run.best else "Last ghost"
+	var metres: int = roundi(absf(gap))
+	_ghost_text.text = "%s beside you" % title if metres == 0 else "%s %d m %s" % [title, metres, "ahead" if gap > 0.0 else "behind"]
 
 
 ## One meter for the thing that matters most at the moment.

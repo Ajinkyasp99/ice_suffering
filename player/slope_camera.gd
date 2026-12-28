@@ -69,7 +69,7 @@ func _process(delta: float) -> void:
 	_roll = lerpf(_roll, -run.view_side / run.tuning.side_speed * (0.0 if Settings.calm else 0.045), 1.0 - exp(-6.0 * delta))
 	_kick = move_toward(_kick, 0.0, delta / 1.1)
 	_fly = lerpf(_fly, 1.0 if rider.jet_left > 0.0 else 0.0, 1.0 - exp(-2.2 * delta))
-	# Look down into the valleys and up at the mountains.
+	# Look down into the valleys and up at the mountains, but far less than they tilt. Otherwise steep looks flat.
 	var climb: float = (run.terrain.mountain(run.view_distance + 45.0) - run.terrain.mountain(run.view_distance - 5.0)) / 50.0
 	_steep = lerpf(_steep, climb, 1.0 - exp(-3.0 * delta))
 	_shake = move_toward(_shake, 0.0, delta / 0.45)
@@ -89,7 +89,7 @@ func _process(delta: float) -> void:
 	_home = lerpf(_home, wants_home, 1.0 - exp(-5.5 * delta))
 	position = Vector3(_x, maxf(_y + (offset.y + 0.6 * _fly) * pull + _dip, floor_y), offset.z * pull)
 	position += Vector3(sin(_clock * 71.0), cos(_clock * 83.0), 0.0) * tremble
-	rotation = Vector3(deg_to_rad(pitch_degrees + 26.0 * _steep + 3.0 * _fly), 0.0, _roll)
+	rotation = Vector3(deg_to_rad(pitch_degrees + 14.0 * _steep + 3.0 * _fly), 0.0, _roll)
 	var turn: Vector2 = result_turn
 	if turn != Vector2.ZERO and run.fallen > 0.0:
 		# The rider lies where the fall ended, which can be far to one side.

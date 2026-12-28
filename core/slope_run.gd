@@ -38,6 +38,8 @@ var rush: Rush = Rush.new()
 var powers: Powers
 var avalanche: Avalanche
 var mood: SkyMood = SkyMood.new()
+## The recorded run that rides along, or null.
+var ghost: GhostTrack
 var close_calls: int = 0
 ## The avalanche ended this run.
 var buried: bool = false
@@ -60,12 +62,17 @@ var view_x: float = 0.0
 var view_y: float = 0.0
 ## Sideways speed, for leaning into turns.
 var view_side: float = 0.0
+## Seconds since the start of the ride. Stands still at home, in a pause and after a fall.
+var view_elapsed: float = 0.0
 ## 0 when slow, 1 at the speed cap.
 var pace: float = 0.0
 
 var _previous_x: float = 0.0
 var _previous_y: float = 0.0
 var _previous_side: float = 0.0
+var _previous_elapsed: float = 0.0
+## This ride, which may become the next ghost.
+var _track: GhostTrack
 var _signs: TrailSigns
 var _signs_to: float = 0.0
 var _trace_wait: float = 0.0
@@ -147,7 +154,12 @@ func begin() -> void:
 	rider.glide = profile.strength(&"glide")
 	rider.start(profile.strength(&"launch"))
 	flips.show = not Settings.calm
+	ghost = profile.ghost(Weekly.chosen, run_seed) if Settings.ghost else null
+	_track = GhostTrack.new(run_seed, profile.equipped, profile.character_id)
+	_track.record(rider, 0.0)
 	Trace.write("start")
+	if ghost != null:
+		Trace.write("ghost of %d m, %.0f s" % [ghost.distance, ghost.seconds()])
 	_enter(State.RIDING)
 
 
@@ -172,6 +184,7 @@ func _physics_process(delta: float) -> void:
 		rider.diving = _input.diving
 		rider.step(delta)
 		flips.step(delta, rider)
+		_track.record(rider, flips.view_turn(1.0))
 		rush.step(delta, rider)
 		powers.step(delta, rider)
 		avalanche.step(delta, rider)
@@ -209,6 +222,7 @@ func remember() -> void:
 	_previous_x = rider.x
 	_previous_y = rider.y
 	_previous_side = rider.side_velocity
+	_previous_elapsed = rider.elapsed
 
 
 ## Sets everything that is drawn to a moment between the last two steps, 0 to 1.
@@ -217,6 +231,17 @@ func blend(part: float) -> void:
 	view_x = lerpf(_previous_x, rider.x, part)
 	view_y = lerpf(_previous_y, rider.y, part)
 	view_side = lerpf(_previous_side, rider.side_velocity, part)
+	view_elapsed = lerpf(_previous_elapsed, rider.elapsed, part)
+
+
+## Metres that the ghost is ahead. Below 0 when it is behind.
+func ghost_gap() -> float:
+	return ghost.place(view_elapsed).z - view_distance if ghost != null else 0.0
+
+
+## The ghost has come to the place where its ride ended.
+func ghost_over() -> bool:
+	return ghost == null or view_elapsed > ghost.seconds()
 
 
 func count_close_call() -> void:
@@ -322,6 +347,10 @@ func _finish() -> void:
 	summary["total"] = earned + summary["goal_money"]
 	# Saved at once, before any animation, so closing the game now loses nothing.
 	summary["new_best"] = profile.finish_run(summary["distance"], earned, Weekly.chosen)
+	_track.crashed = rider.has_crashed
+	_track.finish(rider, flips.view_turn(1.0))
+	if profile.keep_ghost(_track, Weekly.chosen):
+		Trace.write("new ghost of %d m" % _track.distance)
 	Trace.write("finished %s" % JSON.stringify(summary))
 	_enter(State.DONE)
 	finished.emit(summary)

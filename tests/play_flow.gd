@@ -8,9 +8,11 @@ var _failed: int = 0
 
 
 func _initialize() -> void:
-	for ending: String in ["", ".new", ".backup"]:
-		if FileAccess.file_exists(SAVE + ending):
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE + ending))
+	for part: String in ["", "_ghost", "_ghost_week"]:
+		for ending: String in [".json", ".json.new", ".json.backup"]:
+			var path: String = SAVE.get_basename() + part + ending
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	var profile: Profile = Profile.new(SaveStore.new(SAVE))
 	profile.coins = 3000
 	Profile.use(profile)
@@ -66,6 +68,7 @@ func _play(profile: Profile) -> void:
 
 	await _start()
 	_check(_run().state == SlopeRun.State.RIDING, "one tap starts the ride")
+	_check(_run().ghost == null, "the first ride has no ghost")
 	var input: SteerInput = _run().get_node("SteerInput") as SteerInput
 	input.set_physics_process(false)
 	for i: int in 60 * 60:
@@ -80,10 +83,14 @@ func _play(profile: Profile) -> void:
 	await _click("Ride again")
 	await _wait(1.0)
 	_check(_run().state == SlopeRun.State.RIDING and _run().rider.distance < 200.0, "a new ride starts at once")
+	_check(_run().ghost != null and _run().ghost.distance == profile.best, "the first ride is the ghost of the next")
 	await _wait(2.0)
 	(_run().get_node("Overlay/Ui") as GameUi).toggle_pause()
 	var stopped: float = _run().rider.distance
-	await _wait(0.5)
+	await _wait(0.1)
+	var gap: float = _run().ghost_gap()
+	await _wait(0.4)
+	_check(_run().ghost_gap() == gap and absf(gap) < 100.0, "the ghost waits in the pause (%.1f m)" % gap)
 	_check(paused and _run().rider.distance == stopped, "pause stops the run")
 	await _click("Back to start")
 	await _wait(1.0)
@@ -94,6 +101,7 @@ func _play(profile: Profile) -> void:
 	await _click("Ride this slope")
 	await _wait(1.0)
 	_check(_run().state == SlopeRun.State.RIDING and _run().run_seed == Weekly.slope_seed(), "the slope of the week starts")
+	_check(_run().ghost == null, "without the ghost of the usual slope")
 	await _wait(1.0)
 	(_run().get_node("Overlay/Ui") as GameUi).toggle_pause()
 	await _click("Back to start")

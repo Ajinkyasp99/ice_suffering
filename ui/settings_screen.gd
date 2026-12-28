@@ -32,6 +32,7 @@ func _ready() -> void:
 	ends.add_child(UiKit.wide("Calm", 14, UiKit.MUTED, 500))
 	ends.add_child(UiKit.label("Quick", 14, UiKit.MUTED, 500))
 	_switch("Steering ring", "Shows where straight ahead is", Settings.ring, func(on: bool) -> void: Settings.ring = on)
+	_switch("Ghost", "Your best run rides beside you", Settings.ghost, func(on: bool) -> void: Settings.ghost = on)
 	heading("Sound and feel")
 	_switch("Music", "Builds up as you go faster", Settings.music, func(on: bool) -> void: Settings.music = on)
 	_switch("Sounds", "Wind, ice, coins and landings", Settings.sound, func(on: bool) -> void: Settings.sound = on)

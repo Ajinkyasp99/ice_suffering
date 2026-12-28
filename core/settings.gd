@@ -15,6 +15,8 @@ static var path: String = "user://settings.cfg":
 ## How far a finger movement turns. 1 is the tuned strength.
 static var turn: float = 1.0
 static var ring: bool = true
+## The best run rides along.
+static var ghost: bool = true
 static var music: bool = true
 static var sound: bool = true
 static var buzz: bool = true
@@ -35,6 +37,7 @@ static func ready() -> void:
 	var saved_turn: Variant = file.get_value("steering", "turn", 1.0)
 	turn = clampf(float(saved_turn), LEAST_TURN, MOST_TURN) if saved_turn is float or saved_turn is int else 1.0
 	ring = _flag(file, "steering", "ring", true)
+	ghost = _flag(file, "ride", "ghost", true)
 	music = _flag(file, "feel", "music", true)
 	sound = _flag(file, "feel", "sound", true)
 	buzz = _flag(file, "feel", "buzz", true)
@@ -47,6 +50,7 @@ static func save() -> void:
 	var file: ConfigFile = ConfigFile.new()
 	file.set_value("steering", "turn", turn)
 	file.set_value("steering", "ring", ring)
+	file.set_value("ride", "ghost", ghost)
 	file.set_value("feel", "music", music)
 	file.set_value("feel", "sound", sound)
 	file.set_value("feel", "buzz", buzz)

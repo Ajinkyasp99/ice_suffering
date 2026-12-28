@@ -81,7 +81,7 @@ The owner tried the lane build, found it too ordinary, and supplied a screen rec
 - **Clearness:** smooth edges, a 512 px ice texture with mipmaps, and haze that starts after about 100 m. Phone and web show the same colours: every shader ends in `SCREEN(...)` from `look.gdshaderinc`. Compare with `tools/preview.sh` and `RENDERER=mobile`.
 - **Difficulty:** obstacles start 11 m from the ice and close in until 4.5 km. A test checks that a way of 6 m or more is always free.
 - **Crash:** every tree, rock and crystal is as solid as it is drawn. It throws the rider off, ends the run, keeps the money, and leads back to the start.
-- **Mountains and valleys:** 52 m from valley to top, one every 760 m.
+- **Mountains and valleys:** 100 m from valley to top, one every 760 m, up to 29 degrees down and 15 up. The camera tilts with them only a little, so that steep looks steep.
 - **Signs:** boards before every ramp, bend and steep valley. No slow motion there, by the owner's wish; only a fall has a short one.
 - **Jetpack:** rare, by the owner's wish: the first at 900-1300 m, then one about every 2.6 km. The ride drops away and the rider flies flat like a superhero, one fist ahead. The ride swings back under the feet before landing. 7 s of flight along a trail of 40 coins, with a flock of pink geese.
 - **Flips:** flick up in the air for a back flip, pull down for a front flip. They pay money and give speed. Big jumps flip by themselves for show and pay nothing.
@@ -101,6 +101,7 @@ The owner approved a design board, and all of it is built: new screens for start
 - **Slope of the week:** the same for everyone from Monday to Sunday (UTC), with its own best.
 - **Light:** day, evening, night with northern lights and storm, one after the other every 1,500 m (`track/sky_mood.gd`). `MoodLight` sets it on each material. "global uniform" is not used: the OpenGL renderer loses those for one picture whenever the picture quality changes, which was a black flash.
 - **Avalanche:** first at about 3.3 km, then about every 4.3 km, for 14 s. On the ice a rider gets away, beside it hardly.
+- **Ghost:** the longest recorded ride on this slope rides along in ice blue, matched by riding time, with a tag for the gap. One for the usual slope and one for the slope of the week, each in a save file of its own (`player/ghost_track.gd`, `player/ghost_view.gd`). A ghost recorded on hills that have changed since is dropped. The first of five features in `docs/superpowers/specs/2026-12-28-five-features-design.md`.
 - **Browser sound:** the engine reports the place of every sound 345 times a second, which made slow phones stutter. `tools/web/fresh.mjs` joins those reports after each export.
 
 ### Checked on 2026-12-26

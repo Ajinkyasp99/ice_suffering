@@ -36,7 +36,7 @@ float height_at(float x, float ahead) {
 	float strength = 0.72 + 0.28 * wave(2, ahead);
 	float h = strength * (6.4 * wave(0, ahead) + 3.6 * wave(1, ahead));
 	float climb = phases[7] + RATES[7] * ahead;
-	h += 26.0 * sin(climb - 0.35 * sin(climb));
+	h += 50.0 * sin(climb - 0.35 * sin(climb));
 	h += 0.7 * sin(x * 0.11 + phases[3] + RATES[3] * ahead);
 	float outside = max(0.0, abs(x) - 26.0);
 	h += 0.035 * outside * min(outside, 30.0);

@@ -9,7 +9,7 @@ const RATES: Array[float] = [
 	TAU / 236.0, TAU / 84.0, TAU / 610.0, TAU / 74.0, TAU / 540.0, TAU / 263.0, TAU / 390.0, TAU / 760.0,
 ]
 ## Half the height between a valley floor and a mountain top.
-const MOUNTAIN: float = 26.0
+const MOUNTAIN: float = 50.0
 ## Above 0, the way down is steeper than the way up.
 const MOUNTAIN_LEAN: float = 0.35
 ## The jetpack flies this far above the middle of the mountain shape, clear of every hill and jump.
