@@ -1,6 +1,6 @@
 extends SceneTree
 ## Plays the slope with a simple bot. Use with --write-movie.
-## Modes: home, gallery, or ride / fly / ice / flips / crash / tree, which take a ride and a character: tree comet ember.
+## Modes: home, gallery, or ride / fly / ice / flips / crash / tree / ghost / ghostfall, which take a ride and a character: tree comet ember.
 
 
 class Bot extends Node:
@@ -64,6 +64,8 @@ func _initialize() -> void:
 		profile.owned_characters.append(StringName(args[2]))
 		profile.character_id = StringName(args[2])
 	Profile.use(profile)
+	if args.size() > 0 and args[0].begins_with("ghost"):
+		_add_ghost(profile, 8.0 if args[0] == "ghostfall" else 40.0)
 	Settings.path = "user://recording_settings.cfg"
 	var scene: SlopeRun = (load("res://core/slope_run.tscn") as PackedScene).instantiate() as SlopeRun
 	var bot: Bot = Bot.new()
@@ -75,3 +77,27 @@ func _initialize() -> void:
 	bot.process_physics_priority = -15
 	root.add_child(scene)
 	root.add_child(bot)
+
+
+## A ride that is a little faster, with flips and a flight, to ride against.
+func _add_ghost(profile: Profile, seconds: float) -> void:
+	var tuning: Tuning = load("res://data/slope_tuning.tres") as Tuning
+	var terrain: SlopeTerrain = SlopeTerrain.new(7)
+	var rider: SlopeRider = SlopeRider.new(tuning, terrain)
+	var flips: Flips = Flips.new(tuning)
+	var track: GhostTrack = GhostTrack.new(7, &"comet", &"waddle")
+	rider.start(1.08)
+	track.record(rider, 0.0)
+	for i: int in roundi(seconds * 60.0):
+		rider.steer = clampf((terrain.path_x(rider.distance + 22.0) - rider.x) / 6.0, -1.0, 1.0)
+		rider.step(1.0 / 60.0)
+		if not rider.grounded:
+			flips.start(1, rider)
+		if i == 60 * 11:
+			rider.start_jet()
+		flips.step(1.0 / 60.0, rider)
+		track.record(rider, flips.view_turn(1.0))
+	track.crashed = true
+	track.finish(rider, 0.0)
+	profile.best = track.distance
+	profile.keep_ghost(track, false)

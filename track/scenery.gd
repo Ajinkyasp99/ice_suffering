@@ -173,7 +173,7 @@ func _add(mesh: ArrayMesh, count: int, layout: ObstacleLayout) -> Kind:
 	kind.meshes.multimesh = multimesh
 	kind.meshes.material_override = _material
 	kind.meshes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	kind.meshes.custom_aabb = AABB(Vector3(-200, -120, -1400), Vector3(400, 280, 1500))
+	kind.meshes.custom_aabb = AABB(Vector3(-200, -120, -1400), Vector3(400, 340, 1500))
 	add_child(kind.meshes)
 	_kinds.append(kind)
 	return kind

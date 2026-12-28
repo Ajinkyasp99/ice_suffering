@@ -23,6 +23,8 @@ var week_best: int = 0
 var catalog: Catalog = load("res://data/catalog.tres") as Catalog
 
 var _store: SaveStore
+## The longest recorded run of the usual slope (false) and of the slope of the week (true), read when first needed.
+var _ghosts: Dictionary[bool, GhostTrack] = {}
 
 
 static func shared() -> Profile:
@@ -148,6 +150,30 @@ func reach_goals(stats: Dictionary) -> Array[Goals.Goal]:
 
 func best_of_week(now: int = Weekly.number()) -> int:
 	return week_best if week == now else 0
+
+
+## The recorded run that rides along on this slope, or null. A ghost of another week, or of hills that an update has
+## changed since, does not count.
+func ghost(weekly: bool, slope_seed: int) -> GhostTrack:
+	if not _ghosts.has(weekly):
+		_ghosts[weekly] = GhostTrack.from_save(_ghost_store(weekly).read())
+	var found: GhostTrack = _ghosts[weekly]
+	return found if found != null and found.slope_seed == slope_seed and found.shape == GhostTrack.shape_of(slope_seed) else null
+
+
+## Keeps the ride as the new ghost when it went further than the old one. In a file of its own, away from the money.
+func keep_ghost(track: GhostTrack, weekly: bool) -> bool:
+	var old: GhostTrack = ghost(weekly, track.slope_seed)
+	if track.distance <= 0 or old != null and old.distance >= track.distance:
+		return false
+	_ghosts[weekly] = track
+	if not _ghost_store(weekly).write(track.to_save()):
+		push_warning("The ghost could not be written")
+	return true
+
+
+func _ghost_store(weekly: bool) -> SaveStore:
+	return _store.beside("_ghost_week" if weekly else "_ghost")
 
 
 ## Returns the coins, or 0 when today's gift is already open.

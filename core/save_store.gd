@@ -12,6 +12,11 @@ func _init(path: String = "user://save.json") -> void:
 	_path = path
 
 
+## A second file next to this one, for things that must not slow down or damage the first.
+func beside(ending: String) -> SaveStore:
+	return SaveStore.new(_path.get_basename() + ending + ".json")
+
+
 func write(data: Dictionary) -> bool:
 	var body: String = JSON.stringify(data)
 	var file: FileAccess = FileAccess.open(_path + ".new", FileAccess.WRITE)

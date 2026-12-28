@@ -18,7 +18,8 @@ var scarf: Array[Node3D] = []
 var _look: CharacterDef
 
 
-func _init(parent: Node3D, look: CharacterDef, kind: StringName) -> void:
+## Without "joined", every shape stays apart, so that the whole figure can be posed and then joined into one mesh.
+func _init(parent: Node3D, look: CharacterDef, kind: StringName, joined: bool = true) -> void:
 	_look = look
 	body = ShapeKit.group(parent)
 	ShapeKit.add(body, ShapeKit.ball(0.62), look.coat, Vector3(0, 0.55, 0), Vector3.ZERO, Vector3(1.0, 1.12, 0.92))
@@ -44,6 +45,8 @@ func _init(parent: Node3D, look: CharacterDef, kind: StringName) -> void:
 	scarf = _chain(Vector3(0.18, 1.12, 0.30), Vector3(0.02, 0.01, 0.30), [0.12, 0.13, 0.13, 0.12, 0.10], look.scarf, look.scarf, 0.45)
 	_build_head()
 	_build_tail()
+	if not joined:
+		return
 	var moving: Array[Node3D] = [head]
 	for part: Array[Node3D] in [arms, legs, poles, tail, scarf]:
 		moving.append_array(part)

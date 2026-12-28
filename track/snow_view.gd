@@ -22,7 +22,7 @@ var _trail_texture: ImageTexture
 func _ready() -> void:
 	mesh = _grid()
 	_trail = TrailMap.new(Vector4(run.rider.x, 0.0, 1.0, 0.0))
-	custom_aabb = AABB(Vector3(-120, -120, -420), Vector3(240, 240, 480))
+	custom_aabb = AABB(Vector3(-120, -120, -420), Vector3(240, 300, 480))
 	_trail_texture = ImageTexture.create_from_image(_trail.image)
 	_material.shader = SHADER
 	MoodLight.add(_material)

@@ -106,6 +106,8 @@ func test_dive_lands_sooner() -> void:
 	var times: Array[float] = []
 	for dive: bool in [false, true]:
 		var rider: SlopeRider = _rider(2)
+		# One step on the snow first, so that the hop adds to the climb of the hill, as in a ride.
+		_hold(rider, 42.0)
 		rider.hop()
 		rider.diving = dive
 		while not rider.grounded and rider.air_seconds < 10.0:
@@ -413,7 +415,20 @@ func test_mountains_are_high() -> void:
 	for i: int in 800:
 		low = minf(low, terrain.mountain(i))
 		high = maxf(high, terrain.mountain(i))
-	check(high - low > 50.0, "%.0f m from valley to top" % (high - low))
+	check(high - low > 95.0, "%.0f m from valley to top" % (high - low))
+	var down: float = 0.0
+	var up: float = 0.0
+	for i: int in 800:
+		var rise: float = terrain.mountain(i + 1.0) - terrain.mountain(i)
+		down = minf(down, rise)
+		up = maxf(up, rise)
+	check(rad_to_deg(atan(-down)) > 27.0, "%.0f degrees on the way down" % rad_to_deg(atan(-down)))
+	check(rad_to_deg(atan(up)) > 13.0, "%.0f degrees on the way up" % rad_to_deg(atan(up)))
+
+
+func test_the_drawn_mountains_match_the_rules() -> void:
+	var code: String = FileAccess.get_file_as_string("res://vfx/shaders/snow.gdshader")
+	check(code.contains("h += %.1f * sin(climb - %.2f * sin(climb));" % [SlopeTerrain.MOUNTAIN, SlopeTerrain.MOUNTAIN_LEAN]), "same height and lean in the shader")
 
 
 func test_slow_motion_eases_and_rests() -> void:
