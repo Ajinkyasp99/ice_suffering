@@ -37,7 +37,7 @@ extends Resource
 @export var jet_speed: float = 54.0
 ## How quickly the speed moves to jet_speed, in m/s each second.
 @export var jet_push: float = 14.0
-@export var jet_steer_response: float = 0.18
+@export var jet_steer_response: float = 0.16
 
 @export_group("Flips")
 @export var flip_seconds: float = 0.72
@@ -48,12 +48,15 @@ extends Resource
 
 @export_group("Steering")
 @export var side_speed: float = 24.0
-## Seconds to reach about two thirds of a new side speed. Ice is more slippery.
-@export var steer_response: float = 0.13
-@export var ice_steer_response: float = 0.26
-@export var air_steer_response: float = 0.34
+## Seconds to reach about two thirds of a new side speed. Ice slides a little and air is a little softer, but all
+## must feel like the same ride, because hills switch between them all the time.
+@export var steer_response: float = 0.11
+@export var ice_steer_response: float = 0.14
+@export var air_steer_response: float = 0.16
+## Seconds for the push itself to build up, so that a turn starts softly instead of with a jolt.
+@export var steer_ease: float = 0.05
 ## Finger travel for full steering, as a fraction of screen width.
-@export var steer_reach: float = 0.15
+@export var steer_reach: float = 0.17
 
 @export_group("Money")
 @export var coins_per_100_m: float = 4.0

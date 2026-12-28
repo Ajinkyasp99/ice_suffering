@@ -3,6 +3,10 @@ extends Camera3D
 ## High, trailing camera. It lags a little behind every move, which is what makes the ride feel smooth.
 
 const MAX_RISE: float = 3.0
+## At full side speed the rider may leave the middle by this share of half the screen, and by this many metres.
+## A tall phone screen shows only a few metres to each side, so there the camera has to stay closer.
+const LAG_SHARE: float = 0.24
+const LAG_METRES: float = 2.6
 
 @export var run: SlopeRun
 @export var offset: Vector3 = Vector3(0.0, 7.4, 13.5)
@@ -48,11 +52,11 @@ func _process(delta: float) -> void:
 	var ground: float = run.terrain.height(run.view_x, run.view_distance)
 	# In the air, stay between the rider and the snow so that both remain in view.
 	var follow: float = lerpf(run.view_y, ground, 0.3)
-	_x = lerpf(_x, run.view_x * 0.92, 1.0 - exp(-7.5 * delta))
+	_x = lerpf(_x, run.view_x, 1.0 - exp(-follow_rate(_half_width(), run.tuning.side_speed) * delta))
 	_y = lerpf(_y, follow, 1.0 - exp(-9.0 * delta))
 	# On big jumps, rise with the rider so that they never leave the top of the screen.
 	_y = maxf(_y, run.view_y - MAX_RISE)
-	_roll = lerpf(_roll, -rider.side_velocity / run.tuning.side_speed * 0.075, 1.0 - exp(-6.0 * delta))
+	_roll = lerpf(_roll, -run.view_side / run.tuning.side_speed * 0.045, 1.0 - exp(-6.0 * delta))
 	_kick = move_toward(_kick, 0.0, delta / 1.1)
 	_fly = lerpf(_fly, 1.0 if rider.jet_left > 0.0 else 0.0, 1.0 - exp(-2.2 * delta))
 	# Look down into the valleys and up at the mountains.
@@ -80,3 +84,14 @@ func _process(delta: float) -> void:
 	v_offset = _shift.y * _home
 	var wanted: float = lerpf(run.tuning.fov_min, run.tuning.fov_max, run.pace) - 14.0 * (1.0 - run.slow.scale) + 7.0 * _kick - 14.0 * _home
 	fov = lerpf(fov, wanted, 1.0 - exp(-5.0 * delta))
+
+
+## How quickly the camera follows sideways, per second. Following at this rate lags by side_speed / rate metres.
+static func follow_rate(half_width: float, side_speed: float) -> float:
+	return side_speed / clampf(half_width * LAG_SHARE, 0.5, LAG_METRES)
+
+
+## Metres that the screen shows to each side of the rider.
+func _half_width() -> float:
+	var screen: Vector2 = get_viewport().get_visible_rect().size
+	return tan(deg_to_rad(fov) * 0.5) * offset.length() * screen.x / maxf(screen.y, 1.0)

@@ -20,16 +20,15 @@ void vertex() {
 	}
 	world_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	haze = haze_at(length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz));
-	// The web and OpenGL work in screen colours, Vulkan in linear ones. Joined models must match "tint" in both.
-	bool as_is = !near_shrink && OUTPUT_IS_SRGB;
-	paint = !vertex_colours ? vec3(1.0) : as_is ? COLOR.rgb : to_linear(COLOR.rgb);
+	// Joined models must match "tint", which is not darkened.
+	paint = !vertex_colours ? vec3(1.0) : near_shrink ? to_linear(COLOR.rgb) : COLOR.rgb;
 }
 
 void fragment() {
 	vec3 n = normalize(world_normal);
 	float light = half_light(n);
-	vec3 colour = tint * paint * mix(vec3(0.62, 0.72, 0.92), vec3(1.12, 1.08, 1.02), light);
+	vec3 colour = SHOWN(tint) * paint * mix(vec3(0.62, 0.72, 0.92), vec3(1.12, 1.08, 1.02), light);
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	colour += vec3(0.55, 0.78, 1.0) * rim * (0.22 + gloss);
-	ALBEDO = mix(colour, HAZE, haze);
+	ALBEDO = SCREEN(mix(colour, HAZE, haze));
 }

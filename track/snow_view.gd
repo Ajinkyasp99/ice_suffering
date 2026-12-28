@@ -4,10 +4,10 @@ extends MeshInstance3D
 ## and a small texture holds the carved trail, one row per metre.
 
 const CELL: float = 2.0
-const AHEAD: int = 190
-const BEHIND: int = 14
+const BEHIND: float = 28.0
+## Rows get further apart where they are too small to see: until this many metres ahead, this far apart.
+const ROWS: Array[Vector2] = [Vector2(160.0, 2.0), Vector2(256.0, 4.0), Vector2(384.0, 8.0)]
 const HALF_COLUMNS: int = 48
-const TRAIL_ROWS: int = 256
 
 ## Kept between rides. Otherwise every return to the start would prepare the shader again.
 const SHADER: Shader = preload("res://vfx/shaders/snow.gdshader")
@@ -15,19 +15,15 @@ const SHADER: Shader = preload("res://vfx/shaders/snow.gdshader")
 @export var run: SlopeRun
 
 var _material: ShaderMaterial = ShaderMaterial.new()
-var _trail: Image = Image.create_empty(TRAIL_ROWS, 1, false, Image.FORMAT_RGBAH)
+var _trail: TrailMap
 var _trail_texture: ImageTexture
-var _trail_row: int = 0
-var _trail_from: Vector4 = Vector4.ZERO
 
 
 func _ready() -> void:
 	mesh = _grid()
-	# Empty rows still need a width, because the shader divides by it.
-	_trail.fill(Color(run.rider.x, 0.0, 1.0, 0.0))
-	_trail_from = Vector4(run.rider.x, 0.0, 1.0, 0.0)
+	_trail = TrailMap.new(Vector4(run.rider.x, 0.0, 1.0, 0.0))
 	custom_aabb = AABB(Vector3(-120, -120, -420), Vector3(240, 240, 480))
-	_trail_texture = ImageTexture.create_from_image(_trail)
+	_trail_texture = ImageTexture.create_from_image(_trail.image)
 	_material.shader = SHADER
 	_material.set_shader_parameter("noise_map", load("res://vfx/snow_noise.png"))
 	_material.set_shader_parameter("trail_map", _trail_texture)
@@ -41,21 +37,13 @@ func _physics_process(_delta: float) -> void:
 	var turn: float = absf(rider.side_velocity) / run.tuning.side_speed
 	var ice: float = run.terrain.ice(rider.x, rider.distance)
 	var now: Vector4 = Vector4(rider.x, clampf(1.0 - (rider.y - run.terrain.height(rider.x, rider.distance)) / 0.5, 0.0, 1.0), 0.95 + 0.7 * turn, ice)
-	var row: int = floori(rider.distance)
-	var steps: int = row - _trail_row
-	if steps <= 0:
-		return
-	for i: int in range(1, steps + 1):
-		var spot: Vector4 = _trail_from.lerp(now, float(i) / steps)
-		_trail.set_pixel(posmod(_trail_row + i, TRAIL_ROWS), 0, Color(spot.x, spot.y, spot.z, spot.w))
-	_trail_row = row
-	_trail_from = now
-	_trail_texture.update(_trail)
+	if _trail.add(rider.distance, now):
+		_trail_texture.update(_trail.image)
 
 
 func _process(_delta: float) -> void:
-	# The grid moves in whole cells against the snow, so hills do not shimmer.
-	position.z = fposmod(run.view_distance, CELL)
+	# The grid moves in whole steps of its widest rows against the snow, so hills do not shimmer.
+	position.z = fposmod(run.view_distance, ROWS[-1].y)
 	_material.set_shader_parameter("phases", run.terrain.phases(run.view_distance))
 	_material.set_shader_parameter("travelled", fposmod(run.view_distance, 256.0))
 	var cell: int = floori((run.view_distance - 30.0) / SlopeTerrain.KICKER_CELL)
@@ -74,10 +62,14 @@ func _grid() -> ArrayMesh:
 	var points: PackedVector3Array = []
 	var faces: PackedInt32Array = []
 	var columns: int = HALF_COLUMNS * 2 + 1
-	for row: int in AHEAD + BEHIND + 1:
+	var lines: PackedFloat32Array = [-BEHIND]
+	for part: Vector2 in ROWS:
+		while lines[-1] < part.x:
+			lines.append(lines[-1] + part.y)
+	for ahead: float in lines:
 		for column: int in columns:
-			points.append(Vector3((column - HALF_COLUMNS) * CELL, 0, (BEHIND - row) * CELL))
-	for row: int in AHEAD + BEHIND:
+			points.append(Vector3((column - HALF_COLUMNS) * CELL, 0, -ahead))
+	for row: int in lines.size() - 1:
 		for column: int in columns - 1:
 			var a: int = row * columns + column
 			faces.append_array([a, a + columns, a + 1, a + 1, a + columns, a + columns + 1])

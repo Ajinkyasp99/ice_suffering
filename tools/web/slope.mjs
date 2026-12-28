@@ -95,7 +95,7 @@ if (device === 'tree' || device === 'stone') {
   await send('touchStart', 200, 600); for (let i = 1; i <= 6; i++) { await send('touchMove', 200 + i * 12, 600); await wait(30); }
   await wait(400); check(state.steer > 0, 'drag right steers right'); await shot('ride');
   await send('touchEnd');
-  await wait(200); check(state.steer === 0 && state.x !== from, 'letting go stops steering');
+  await wait(300); check(state.steer === 0 && state.x !== from, 'letting go stops steering');
   await page.touchscreen.tap(size.width - 38, 40);
   check(await until(() => seen('paused=true'), 1000), 'pause button works'); await shot('paused');
 } else {

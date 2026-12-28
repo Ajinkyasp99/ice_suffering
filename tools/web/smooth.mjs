@@ -1,19 +1,25 @@
 // Finds stutters: steers real rides without a frame rate cap and lists every long frame with what happened then.
-// Usage: node tools/web/smooth.mjs [url] [width] [height] [seconds per ride] [rides] [capped]
+// Usage: node tools/web/smooth.mjs [url] [width] [height] [seconds per ride] [rides] [capped] [pixel ratio] [CPU slowdown]
+// A phone: node tools/web/smooth.mjs http://localhost:8060 412 915 12 1 capped 2.625 4. Use '' for an uncapped ride.
 import { chromium } from 'playwright';
-const [url = 'http://localhost:8060', width = 1920, height = 1080, seconds = 22, rides = 2, capped = ''] = process.argv.slice(2);
+const [url = 'http://localhost:8060', width = 1920, height = 1080, seconds = 22, rides = 2, capped = '', ratio = 1, slowdown = 1] = process.argv.slice(2);
 const args = ['--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'];
 if (!capped) args.push('--disable-frame-rate-limit', '--disable-gpu-vsync');
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args });
-const page = await browser.newPage({ viewport: { width: +width, height: +height } });
+const page = await browser.newPage({ viewport: { width: +width, height: +height }, deviceScaleFactor: +ratio });
+if (+slowdown > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +slowdown });
 await page.addInitScript(() => {
   const frames = window.__frames = [], notes = window.__notes = [];
   const real = window.requestAnimationFrame.bind(window);
-  let last = 0;
+  // One entry per picture. The pacer's own loop also asks for every picture, so calls with the same time are joined.
+  let last = 0, shown = -1;
   window.requestAnimationFrame = (call) => real((now) => {
     const start = performance.now();
     call(now);
-    frames.push([start, start - last, performance.now() - start]);
+    const cost = performance.now() - start;
+    if (now === shown) { frames.at(-1)[2] += cost; return; }
+    shown = now;
+    frames.push([start, start - last, cost]);
     last = start;
   });
   const log = console.log.bind(console);
@@ -30,6 +36,9 @@ const wait = (ms) => page.waitForTimeout(ms);
 await page.goto(url.includes('?') ? url : `${url}/?trace`);
 while (!home) await wait(50);
 await wait(1500);
+// A cold start still prepares shaders for a while. Wait for a second of steady pictures, as a player would.
+for (let i = 0; i < 100 && !(await page.evaluate(() => window.__frames.length > 60 && window.__frames.slice(-45).every((f) => f[1] < 45))); i++) await wait(100);
+console.log(await page.evaluate(() => { const gl = document.createElement('canvas').getContext('webgl2'); return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL); }));
 console.log(`screen rate seen by the game: ${await page.evaluate(() => window.pacer?.rate())} Hz`);
 for (let ride = 1; ride <= +rides; ride++) {
   const before = done, from = await page.evaluate(() => performance.now());
@@ -51,7 +60,7 @@ for (let ride = 1; ride <= +rides; ride++) {
   for (const n of notes.filter((n) => n[1].startsWith('picture'))) console.log(`  ${((n[0] - from) / 1000).toFixed(1)} s: ${n[1]}`);
   const long = frames.filter((f) => f[1] > 20);
   console.log(`  ${long.length} frames over 20 ms, ${gaps.filter((g) => g > 6.94).length} of ${gaps.length} over 6.9 ms (144 Hz)`);
-  for (const f of long.slice(0, 14)) {
+  for (const f of long.sort((a, b) => b[1] - a[1]).slice(0, 10)) {
     const near = notes.filter((n) => n[0] > f[0] - f[1] - 120 && n[0] < f[0] + 60).map((n) => n[1].slice(0, 28));
     console.log(`    at ${((f[0] - from) / 1000).toFixed(2)} s: ${f[1].toFixed(0)} ms (script ${f[2].toFixed(0)}) ${near.join(' | ')}`);
   }
