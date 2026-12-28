@@ -51,7 +51,10 @@ func _physics_process(delta: float) -> void:
 	var down: bool = Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S)
 	# Keys ramp up quickly instead of snapping, so that a tap is a small correction.
 	_keys = move_toward(_keys, float(right) - float(left), delta / 0.09)
-	_calm = lerpf(_calm, shape(_touch_steer) if _finger != -1 else _keys, 1.0 - exp(-delta / CALM_SECONDS))
+	var wanted: float = shape(_touch_steer) if _finger != -1 else _keys
+	_calm = lerpf(_calm, wanted, 1.0 - exp(-delta / CALM_SECONDS))
+	if absf(wanted - _calm) < 0.01:
+		_calm = wanted
 	steer = _calm
 	diving = down or _touch_dive
 

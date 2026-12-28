@@ -216,7 +216,7 @@ func test_touch_steering() -> void:
 	check_near(input.steer, 0.0, 0.01, "second finger ignored")
 	input.release(0)
 	_settle(input)
-	check_near(input.steer, 0.0, 0.01, "released")
+	check_equal(input.steer, 0.0, "fully straight 0.2 s after letting go")
 	input.free()
 
 
