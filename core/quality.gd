@@ -75,6 +75,8 @@ var _times: Array[float] = []
 var _settled: bool = false
 ## Set by tests with ?trace&picture=2.
 var _held: bool = false
+## The player picked a fixed picture.
+var _chosen: bool = false
 
 
 func _ready() -> void:
@@ -97,6 +99,26 @@ func _ready() -> void:
 		if wanted.is_valid_int():
 			_held = true
 			level = clampi(wanted.to_int(), 0, steps.size() - 1)
+	follow_choice()
+
+
+## Uses what the player picked in the settings. "Auto" finds the best picture by itself.
+func follow_choice() -> void:
+	match Settings.picture:
+		Settings.Picture.SMOOTHER:
+			_held = true
+			level = steps.size() - 2
+			every = 1
+		Settings.Picture.SHARPER:
+			_held = true
+			level = 0
+			every = 1
+		_:
+			if _chosen:
+				_held = false
+				level = _known.x
+				every = _known.y
+	_chosen = Settings.picture != Settings.Picture.AUTO
 	_use()
 
 

@@ -32,6 +32,7 @@ var _material: ShaderMaterial = ShaderMaterial.new()
 func _ready() -> void:
 	_material.shader = load("res://vfx/shaders/solid.gdshader") as Shader
 	_material.set_shader_parameter("vertex_colours", true)
+	MoodLight.add(_material)
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 11
 	var solids: Array[ObstacleLayout] = ObstacleLayout.solids()
@@ -47,8 +48,8 @@ func _ready() -> void:
 		for slot: int in kind.count:
 			_place(kind, slot)
 	_add_marker(MeshKit.gate(Color(0.98, 0.45, 0.30)), 48.0, "")
-	if Profile.shared().best > 60:
-		_add_marker(MeshKit.gate(Color(1.0, 0.78, 0.22)), Profile.shared().best, "BEST %d m" % Profile.shared().best)
+	if run.best > 60:
+		_add_marker(MeshKit.gate(Color(1.0, 0.78, 0.22)), run.best, "BEST %d m" % run.best)
 
 
 ## Items stay in order along the slope, so only the front of each line needs a look.
@@ -66,7 +67,7 @@ func _physics_process(_delta: float) -> void:
 			continue
 		# Sweep the whole step, so that nothing is skipped at high speed or on a slow frame.
 		while kind.place[kind.ahead].z - kind.layout.front() < rider.distance:
-			_meet(kind, kind.place[kind.ahead])
+			_meet(kind, kind.ahead)
 			kind.ahead = (kind.ahead + 1) % kind.count
 
 
@@ -84,13 +85,26 @@ func _trace_obstacles() -> void:
 	Trace.write(line)
 
 
-func _meet(kind: Kind, spot: Vector4) -> void:
+func _meet(kind: Kind, slot: int) -> void:
 	var rider: SlopeRider = run.rider
+	var spot: Vector4 = kind.place[slot]
 	if kind == _pads:
 		if absf(rider.x - spot.x) < spot.w and rider.y < spot.y + 3.0:
 			rider.boost()
 			run.boosted.emit()
-	elif kind.layout.touches(spot, rider.x, rider.y):
+		return
+	var gap: float = kind.layout.gap(spot, rider.x, rider.y)
+	if gap >= 0.0:
+		if gap < ObstacleLayout.CLOSE:
+			run.count_close_call()
+	elif run.powers.take_hit():
+		# The shield breaks it to pieces.
+		Trace.write("shield saves from %s at %.0f m" % [kind.layout.title, spot.z])
+		kind.place[slot].w = 0.0
+		kind.sizes[slot] = 0.0001
+		_write(kind, slot)
+		run.snow_burst.emit(Vector3(run.view_x, run.view_y + 0.6, -1.5))
+	else:
 		Trace.write("hit %s at %.0f m" % [kind.layout.title, spot.z])
 		rider.crash(1.0 if rider.x >= spot.x else -1.0)
 

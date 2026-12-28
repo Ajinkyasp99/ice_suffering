@@ -25,6 +25,7 @@ func _ready() -> void:
 	custom_aabb = AABB(Vector3(-120, -120, -420), Vector3(240, 240, 480))
 	_trail_texture = ImageTexture.create_from_image(_trail.image)
 	_material.shader = SHADER
+	MoodLight.add(_material)
 	_material.set_shader_parameter("noise_map", load("res://vfx/snow_noise.png"))
 	_material.set_shader_parameter("trail_map", _trail_texture)
 	# After the scenery, so that snow behind trees is not painted.

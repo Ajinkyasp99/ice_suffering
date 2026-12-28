@@ -100,6 +100,7 @@ static func _painted() -> ShaderMaterial:
 		_paint.shader = _shader
 		_paint.set_shader_parameter("vertex_colours", true)
 		_paint.set_shader_parameter("near_shrink", false)
+		MoodLight.add(_paint)
 	return _paint
 
 
@@ -108,6 +109,7 @@ static func material(colour: Color) -> ShaderMaterial:
 		var made: ShaderMaterial = ShaderMaterial.new()
 		made.shader = _shader
 		made.set_shader_parameter("tint", colour)
+		MoodLight.add(made)
 		_materials[colour] = made
 	return _materials[colour]
 

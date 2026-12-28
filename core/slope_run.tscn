@@ -16,6 +16,9 @@
 [ext_resource type="Script" path="res://track/sign_view.gd" id="signs"]
 [ext_resource type="Script" path="res://pickups/jet_view.gd" id="jets"]
 [ext_resource type="Script" path="res://vfx/bird_flock.gd" id="birds"]
+[ext_resource type="Script" path="res://pickups/power_view.gd" id="powers"]
+[ext_resource type="Script" path="res://track/avalanche_view.gd" id="avalanche"]
+[ext_resource type="Script" path="res://audio/ride_sound.gd" id="sound"]
 [ext_resource type="Resource" path="res://data/slope_tuning.tres" id="tuning"]
 
 [sub_resource type="Environment" id="env"]
@@ -75,6 +78,19 @@ run = NodePath("..")
 script = ExtResource("jets")
 run = NodePath("..")
 
+[node name="Powers" type="Node3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("powers")
+run = NodePath("..")
+
+[node name="Avalanche" type="MultiMeshInstance3D" parent="." node_paths=PackedStringArray("run")]
+cast_shadow = 0
+script = ExtResource("avalanche")
+run = NodePath("..")
+
+[node name="Sound" type="Node" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("sound")
+run = NodePath("..")
+
 [node name="Birds" type="MultiMeshInstance3D" parent="." node_paths=PackedStringArray("run")]
 script = ExtResource("birds")
 run = NodePath("..")
@@ -110,7 +126,7 @@ anchor_bottom = 1.0
 mouse_filter = 2
 script = ExtResource("lines")
 
-[node name="Ui" type="Control" parent="Overlay" node_paths=PackedStringArray("run", "rider_view", "camera", "input")]
+[node name="Ui" type="Control" parent="Overlay" node_paths=PackedStringArray("run", "rider_view", "camera", "input", "quality")]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -121,3 +137,4 @@ run = NodePath("../..")
 rider_view = NodePath("../../Rider")
 camera = NodePath("../../Camera")
 input = NodePath("../../SteerInput")
+quality = NodePath("../../Quality")

@@ -18,6 +18,7 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 func _ready() -> void:
 	multimesh.instance_count = COUNT
+	MoodLight.add((multimesh.mesh as SphereMesh).material as ShaderMaterial)
 	_place.resize(COUNT)
 	_speed.resize(COUNT)
 	_life.resize(COUNT)

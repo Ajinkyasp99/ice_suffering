@@ -45,7 +45,9 @@ func test_buying_a_ride() -> void:
 
 func test_buying_characters() -> void:
 	var profile: Profile = Profile.new(_clean())
-	check_equal(profile.catalog.characters.size(), 6, "characters")
+	check_equal(profile.catalog.characters.size(), 11, "characters")
+	for i: int in range(1, 11):
+		check(profile.catalog.characters[i].price > profile.catalog.characters[i - 1].price, "%s costs more than the one before" % profile.catalog.characters[i].title)
 	check_equal(profile.character_id, &"pip", "Pip is free")
 	check(not profile.buy_character(&"bruno"), "refused without money")
 	profile.coins = 1000
@@ -162,6 +164,7 @@ func test_progress_from_start_to_finish() -> void:
 		var run: Dictionary = SlopeBot.play(profile, 7, 0.6, runs)
 		runs += 1
 		minutes += (run["seconds"] + 6.0) / 60.0
+		profile.reach_goals(run)
 		profile.finish_run(int(run["distance"]), run["earned"])
 		# Save for the next ride, but take upgrades that cost less than a quarter of it.
 		var next: RideDef = profile.catalog.rides[profile.owned.size()]

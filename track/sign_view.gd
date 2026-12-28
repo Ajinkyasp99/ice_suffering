@@ -20,6 +20,7 @@ func _ready() -> void:
 	var material: ShaderMaterial = ShaderMaterial.new()
 	material.shader = load("res://vfx/shaders/solid.gdshader") as Shader
 	material.set_shader_parameter("vertex_colours", true)
+	MoodLight.add(material)
 	for i: int in POOL:
 		var node: MeshInstance3D = MeshInstance3D.new()
 		node.material_override = material

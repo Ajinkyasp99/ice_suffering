@@ -19,6 +19,8 @@ var direction: int = 0
 var part: float = 0.0
 ## Finished flips of the player's own in this run.
 var count: int = 0
+## Big jumps flip by themselves. Off for players who want less motion.
+var show: bool = true
 
 var _tuning: Tuning
 var _seconds: float = 1.0
@@ -58,7 +60,7 @@ func step(delta: float, rider: SlopeRider) -> void:
 			rider.forward_speed = minf(rider.forward_speed + _tuning.flip_boost * _chain, _tuning.speed_cap)
 		_chain = 0
 		_tried = false
-	elif not _tried and direction == 0 and rider.air_seconds > SHOW_AFTER:
+	elif show and not _tried and direction == 0 and rider.air_seconds > SHOW_AFTER:
 		_tried = true
 		if rider.air_time_left() > SHOW_NEEDS and _begin(_show_turn, rider, false):
 			_show_turn = -_show_turn

@@ -18,5 +18,5 @@ void fragment() {
 	vec3 n = normalize(world_normal);
 	float light = half_light(FRONT_FACING ? n : -n);
 	vec3 colour = paint * mix(vec3(0.62, 0.72, 0.92), vec3(1.10, 1.07, 1.03), light);
-	ALBEDO = SCREEN(add_haze(colour, length(VERTEX)));
+	ALBEDO = SCREEN(in_mood(colour, haze_at(length(VERTEX)), 0.3));
 }

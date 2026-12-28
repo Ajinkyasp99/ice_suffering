@@ -9,5 +9,5 @@ extends Resource
 @export var belly: Color
 @export var coat: Color
 @export var scarf: Color
-## &"fox", &"bear", &"bunny", &"owl", &"robot" or &"dragon".
+## &"fox", &"penguin", &"bear", &"panda", &"bunny", &"reindeer", &"owl", &"snowman", &"robot", &"yeti" or &"dragon".
 @export var species: StringName

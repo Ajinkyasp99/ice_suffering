@@ -46,10 +46,10 @@ class Bot extends Node:
 			return
 		_shown = wanted
 		if wanted == 0:
-			ui._open_shop(&"rides")
+			ui._open_garage(&"rides")
 		elif wanted == catalog.rides.size():
-			ui._open_shop(&"characters")
-		ui._shop._choose(catalog.rides[wanted] if wanted < catalog.rides.size() else catalog.characters[wanted - catalog.rides.size()])
+			ui._open_garage(&"characters")
+		ui._garage._choose(catalog.rides[wanted] if wanted < catalog.rides.size() else catalog.characters[wanted - catalog.rides.size()])
 
 
 func _initialize() -> void:
@@ -64,6 +64,7 @@ func _initialize() -> void:
 		profile.owned_characters.append(StringName(args[2]))
 		profile.character_id = StringName(args[2])
 	Profile.use(profile)
+	Settings.path = "user://recording_settings.cfg"
 	var scene: SlopeRun = (load("res://core/slope_run.tscn") as PackedScene).instantiate() as SlopeRun
 	var bot: Bot = Bot.new()
 	bot.run = scene

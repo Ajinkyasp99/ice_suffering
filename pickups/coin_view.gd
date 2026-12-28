@@ -22,6 +22,7 @@ func _ready() -> void:
 	multimesh.instance_count = CoinLine.COUNT + CoinLine.SKY
 	var material: ShaderMaterial = ShaderMaterial.new()
 	material.shader = SHADER
+	MoodLight.add(material)
 	material_override = material
 	custom_aabb = AABB(Vector3(-60, -120, -1200), Vector3(120, 240, 1300))
 	run.coins.collected.connect(func(slot: int) -> void: _pops[slot] = 0.0)

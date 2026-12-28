@@ -32,6 +32,8 @@ var elapsed: float = 0.0
 var jet_left: float = 0.0
 ## Makes extra speed last longer. Comes from the ride and its upgrades.
 var glide: float = 1.0
+## Extra cruising speed in m/s, from Rush.
+var extra_speed: float = 0.0
 ## Input: -1 full left to 1 full right.
 var steer: float = 0.0
 var diving: bool = false
@@ -84,9 +86,13 @@ func hop() -> bool:
 
 ## The speed that the ride always returns to. It only ever grows during a run.
 func cruise() -> float:
-	var late: float = smoothstep(0.0, _tuning.grow_seconds, elapsed)
 	_ice_part = lerpf(_ice_part, on_ice, 0.03) if grounded else _ice_part
-	return minf(lerpf(_tuning.cruise_speed, _tuning.cruise_speed_late, late) * _power + _tuning.ice_speed * _ice_part, _tuning.speed_cap)
+	return minf(plain_cruise() + _tuning.ice_speed * _ice_part + extra_speed, _tuning.speed_cap)
+
+
+## The cruising speed on snow, with no help from ice or Rush.
+func plain_cruise() -> float:
+	return lerpf(_tuning.cruise_speed, _tuning.cruise_speed_late, smoothstep(0.0, _tuning.grow_seconds, elapsed)) * _power
 
 
 func boost() -> void:

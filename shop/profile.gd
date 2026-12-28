@@ -15,6 +15,11 @@ var character_id: StringName
 var owned_characters: Array[StringName] = []
 ## Ride id to levels, in the order of Upgrades.KINDS.
 var levels: Dictionary[StringName, PackedInt32Array] = {}
+var goals: Goals
+var gift: DailyGift
+## The best distance on the slope of one week.
+var week: int = 0
+var week_best: int = 0
 var catalog: Catalog = load("res://data/catalog.tres") as Catalog
 
 var _store: SaveStore
@@ -54,6 +59,20 @@ func strength(kind: StringName) -> float:
 
 func upgrade_cost(kind: StringName) -> int:
 	return Upgrades.cost(ride(), level(kind))
+
+
+## The best thing to buy now: the best new ride that the money is enough for, or else the cheapest upgrade.
+## Has a title and a cost, or is empty when nothing can be bought.
+func suggestion() -> Dictionary:
+	for i: int in range(catalog.rides.size() - 1, 0, -1):
+		var target: RideDef = catalog.rides[i]
+		if not owned.has(target.id) and target.price <= coins and target.price > ride().price:
+			return {"title": target.title, "cost": target.price}
+	var best_kind: StringName = &""
+	for kind: StringName in Upgrades.KINDS:
+		if level(kind) < Upgrades.MAX_LEVEL and upgrade_cost(kind) <= coins and (best_kind.is_empty() or level(kind) < level(best_kind)):
+			best_kind = kind
+	return {} if best_kind.is_empty() else {"title": "%s %d" % [Upgrades.TITLES[best_kind], level(best_kind) + 1], "cost": upgrade_cost(best_kind)}
 
 
 func buy_ride(id: StringName) -> bool:
@@ -105,14 +124,39 @@ func buy_upgrade(kind: StringName) -> bool:
 	return true
 
 
-## Adds the money from a run. Returns true for a new best distance.
-func finish_run(distance: int, earned: int) -> bool:
+## Adds the money from a run. Returns true for a new best distance. The slope of the week has a best of its own.
+func finish_run(distance: int, earned: int, weekly: bool = false) -> bool:
 	coins += maxi(0, earned)
 	runs += 1
-	var is_best: bool = distance > best
-	best = maxi(best, distance)
+	var is_best: bool = distance > (best_of_week() if weekly else best)
+	if weekly:
+		week_best = maxi(best_of_week(), distance)
+		week = Weekly.number()
+	else:
+		best = maxi(best, distance)
 	_commit()
 	return is_best
+
+
+## Call before finish_run, which saves. Pays for goals that are done and returns them.
+func reach_goals(stats: Dictionary) -> Array[Goals.Goal]:
+	var done: Array[Goals.Goal] = goals.finish_run(stats)
+	for goal: Goals.Goal in done:
+		coins += goal.pay()
+	return done
+
+
+func best_of_week(now: int = Weekly.number()) -> int:
+	return week_best if week == now else 0
+
+
+## Returns the coins, or 0 when today's gift is already open.
+func open_gift(day: int = DailyGift.today()) -> int:
+	var found: int = gift.open(day)
+	if found > 0:
+		coins += found
+		_commit()
+	return found
 
 
 func _commit() -> void:
@@ -124,6 +168,8 @@ func _commit() -> void:
 		"owned": owned.map(func(id: StringName) -> String: return String(id)), "levels": saved_levels,
 		"character": String(character_id),
 		"characters": owned_characters.map(func(id: StringName) -> String: return String(id)),
+		"goals": goals.save(), "gift": {"opened": gift.opened, "day": gift.last_day},
+		"week": week, "week_best": week_best,
 	}):
 		push_warning("The save could not be written")
 	changed.emit()
@@ -134,6 +180,14 @@ func _apply(data: Dictionary) -> void:
 	coins = maxi(0, int(data.get("coins", 0)))
 	best = maxi(0, int(data.get("best", 0)))
 	runs = maxi(0, int(data.get("runs", 0)))
+	week = maxi(0, _whole(data.get("week", 0)))
+	week_best = maxi(0, _whole(data.get("week_best", 0)))
+	goals = Goals.new(data.get("goals"))
+	gift = DailyGift.new()
+	if data.get("gift") is Dictionary:
+		var saved_gift: Dictionary = data["gift"]
+		gift.opened = maxi(0, _whole(saved_gift.get("opened", 0)))
+		gift.last_day = maxi(0, _whole(saved_gift.get("day", 0)))
 	owned = _known(data.get("owned", []), catalog.rides[0].id, func(id: StringName) -> bool: return catalog.find_ride(id) != null)
 	owned_characters = _known(data.get("characters", []), catalog.characters[0].id, func(id: StringName) -> bool: return catalog.find_character(id) != null)
 	var saved_levels: Dictionary = data.get("levels", {})
@@ -147,6 +201,10 @@ func _apply(data: Dictionary) -> void:
 	equipped = wanted if owned.has(wanted) else owned[0]
 	var worn: StringName = StringName(str(data.get("character", "")))
 	character_id = worn if owned_characters.has(worn) else owned_characters[0]
+
+
+func _whole(value: Variant) -> int:
+	return int(value) if value is float or value is int else 0
 
 
 ## The free item first, then every saved item that still exists, without repeats.
