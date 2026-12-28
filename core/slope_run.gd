@@ -13,6 +13,13 @@ signal board_ahead(board: TrailSigns.Board)
 signal sign_reached(kind: StringName)
 ## Took off from the lip of a ramp.
 signal ramp_jumped
+signal hopped
+## Passed something solid with less than a metre to spare. Counts all of this run.
+signal close_call(count: int)
+## Went past the best distance for the first time.
+signal best_beaten
+## A goal was reached in the middle of a run. It is paid at the end.
+signal goal_reached(goal: Goals.Goal)
 
 enum State { HOME, RIDING, DONE }
 
@@ -27,6 +34,15 @@ var rider: SlopeRider
 var coins: CoinLine
 var jets: JetLine
 var flips: Flips
+var rush: Rush = Rush.new()
+var powers: Powers
+var avalanche: Avalanche
+var mood: SkyMood = SkyMood.new()
+var close_calls: int = 0
+## The avalanche ended this run.
+var buried: bool = false
+## The distance to beat on this slope.
+var best: int = 0
 ## Signs that are still ahead.
 var boards: Array[TrailSigns.Board] = []
 var slow: SlowTime = SlowTime.new()
@@ -53,6 +69,9 @@ var _previous_side: float = 0.0
 var _signs: TrailSigns
 var _signs_to: float = 0.0
 var _trace_wait: float = 0.0
+var _best_beaten: bool = false
+var _goals_seen: Array[Goals.Goal] = []
+var _goal_wait: float = 0.0
 
 @onready var _input: SteerInput = $SteerInput
 
@@ -61,11 +80,18 @@ var _trace_wait: float = 0.0
 func _enter_tree() -> void:
 	process_priority = -10
 	process_physics_priority = -10
+	Settings.ready()
+	if Weekly.chosen:
+		run_seed = Weekly.slope_seed()
+	best = Profile.shared().best_of_week() if Weekly.chosen else Profile.shared().best
 	terrain = SlopeTerrain.new(run_seed)
 	rider = SlopeRider.new(tuning, terrain)
 	coins = CoinLine.new(terrain)
 	jets = JetLine.new(terrain)
 	flips = Flips.new(tuning)
+	flips.show = not Settings.calm
+	powers = Powers.new(terrain)
+	avalanche = Avalanche.new(terrain)
 	_signs = TrailSigns.new(terrain)
 	_find_signs()
 	_previous_x = rider.x
@@ -79,6 +105,7 @@ func _ready() -> void:
 		if state != State.RIDING:
 			return
 		if rider.hop():
+			hopped.emit()
 			Trace.write("hop")
 		else:
 			flips.start(1, rider))
@@ -91,6 +118,16 @@ func _ready() -> void:
 		if seconds > 0.5:
 			Trace.write("landed after %.1f s at %.0f m" % [seconds, rider.distance]))
 	rider.crashed.connect(_on_crashed)
+	flips.scored.connect(func(_way: int, _chain: int) -> void: rush.add(Rush.FLIP))
+	rush.started.connect(func() -> void: Trace.write("rush at %.0f m" % rider.distance))
+	powers.taken.connect(func(kind: StringName) -> void: Trace.write("%s at %.0f m" % [kind, rider.distance]))
+	avalanche.started.connect(func() -> void: Trace.write("avalanche at %.0f m" % rider.distance))
+	avalanche.escaped.connect(func() -> void: Trace.write("escaped at %.0f m" % rider.distance))
+	avalanche.caught.connect(func() -> void:
+		buried = true
+		Trace.write("buried at %.0f m" % rider.distance)
+		rider.crash())
+	_show_mood(0.0)
 	print("BOOT_OK Godot %s | %s | %s" % [
 		Engine.get_version_info()["string"],
 		RenderingServer.get_current_rendering_method(),
@@ -109,6 +146,7 @@ func begin() -> void:
 	var profile: Profile = Profile.shared()
 	rider.glide = profile.strength(&"glide")
 	rider.start(profile.strength(&"launch"))
+	flips.show = not Settings.calm
 	Trace.write("start")
 	_enter(State.RIDING)
 
@@ -134,6 +172,17 @@ func _physics_process(delta: float) -> void:
 		rider.diving = _input.diving
 		rider.step(delta)
 		flips.step(delta, rider)
+		rush.step(delta, rider)
+		powers.step(delta, rider)
+		avalanche.step(delta, rider)
+		if rider.finished:
+			return
+		coins.magnet = powers.magnet_left > 0.0
+		coins.worth = 2 if rush.is_on() else 1
+		if not _best_beaten and best > 60 and rider.distance > best:
+			_best_beaten = true
+			best_beaten.emit()
+		_watch_goals(delta)
 		if jets.step(rider):
 			rider.start_jet()
 			coins.fill_sky(rider.distance, maxf(rider.forward_speed, tuning.jet_speed), tuning.jet_seconds)
@@ -151,6 +200,7 @@ func _process(delta: float) -> void:
 	blend(Engine.get_physics_interpolation_fraction())
 	var fast: float = clampf(inverse_lerp(tuning.fov_low_speed, tuning.speed_cap, rider.forward_speed), 0.0, 1.0)
 	pace = fast if state == State.RIDING else 0.0
+	_show_mood(view_distance)
 
 
 ## Keeps the values of the last step, which drawing blends with the new ones.
@@ -167,6 +217,41 @@ func blend(part: float) -> void:
 	view_x = lerpf(_previous_x, rider.x, part)
 	view_y = lerpf(_previous_y, rider.y, part)
 	view_side = lerpf(_previous_side, rider.side_velocity, part)
+
+
+func count_close_call() -> void:
+	if state != State.RIDING or rider.jet_left > 0.0:
+		return
+	close_calls += 1
+	rush.add(Rush.CLOSE_CALL)
+	close_call.emit(close_calls)
+	Trace.write("close call at %.0f m" % rider.distance)
+
+
+## What goals look at.
+func stats() -> Dictionary:
+	return {
+		"distance": int(rider.distance), "coins": coins.taken, "flips": flips.count, "close": close_calls,
+		"rushes": rush.count, "air": int(rider.total_air_seconds),
+	}
+
+
+func _watch_goals(delta: float) -> void:
+	_goal_wait -= delta
+	if _goal_wait > 0.0:
+		return
+	_goal_wait = 0.25
+	var now: Dictionary = stats()
+	for goal: Goals.Goal in Profile.shared().goals.active:
+		if not goal in _goals_seen and goal.with_run(now) >= goal.target():
+			_goals_seen.append(goal)
+			goal_reached.emit(goal)
+
+
+## The light on the whole slope.
+func _show_mood(distance: float) -> void:
+	mood = SkyMood.at(distance)
+	MoodLight.show(mood)
 
 
 func _find_signs() -> void:
@@ -212,7 +297,9 @@ func _finish() -> void:
 	var profile: Profile = Profile.shared()
 	var income: float = profile.strength(&"income")
 	var summary: Dictionary = {
-		"old_best": profile.best,
+		"old_best": best,
+		"weekly": Weekly.chosen,
+		"buried": buried,
 		"crashed": rider.has_crashed,
 		"distance": int(rider.distance),
 		"coins": Earnings.for_coins(coins.taken, income),
@@ -221,10 +308,20 @@ func _finish() -> void:
 		"air_seconds": rider.total_air_seconds,
 		"flips": flips.count,
 		"flip_money": Earnings.for_flips(tuning, flips.count, income),
+		"close": close_calls,
+		"close_money": Earnings.for_close_calls(tuning, close_calls, income),
+		"escapes": avalanche.escapes,
+		"escape_money": Earnings.for_escapes(tuning, avalanche.escapes, income),
+		"goal_money": 0,
+		"goals": [],
 	}
-	summary["total"] = summary["coins"] + summary["distance_money"] + summary["air_money"] + summary["flip_money"]
+	var earned: int = summary["coins"] + summary["distance_money"] + summary["air_money"] + summary["flip_money"] + summary["close_money"] + summary["escape_money"]
+	for goal: Goals.Goal in profile.reach_goals(stats()):
+		summary["goal_money"] += goal.pay()
+		(summary["goals"] as Array).append(goal.text())
+	summary["total"] = earned + summary["goal_money"]
 	# Saved at once, before any animation, so closing the game now loses nothing.
-	summary["new_best"] = profile.finish_run(summary["distance"], summary["total"])
+	summary["new_best"] = profile.finish_run(summary["distance"], earned, Weekly.chosen)
 	Trace.write("finished %s" % JSON.stringify(summary))
 	_enter(State.DONE)
 	finished.emit(summary)

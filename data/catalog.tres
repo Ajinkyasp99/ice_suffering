@@ -190,7 +190,62 @@ belly = Color(1, 0.86, 0.5, 1)
 coat = Color(0.55, 0.2, 0.42, 1)
 scarf = Color(1, 0.42, 0.25, 1)
 
+[sub_resource type="Resource" id="c_waddle"]
+script = ExtResource("character")
+id = &"waddle"
+title = "Waddle"
+species = &"penguin"
+price = 500
+fur = Color(0.15, 0.19, 0.32, 1)
+belly = Color(1, 1, 1, 1)
+coat = Color(0.2, 0.62, 0.92, 1)
+scarf = Color(1, 0.45, 0.3, 1)
+
+[sub_resource type="Resource" id="c_bao"]
+script = ExtResource("character")
+id = &"bao"
+title = "Bao"
+species = &"panda"
+price = 1400
+fur = Color(0.97, 0.97, 0.98, 1)
+belly = Color(0.16, 0.15, 0.2, 1)
+coat = Color(0.36, 0.7, 0.36, 1)
+scarf = Color(0.95, 0.8, 0.25, 1)
+
+[sub_resource type="Resource" id="c_holly"]
+script = ExtResource("character")
+id = &"holly"
+title = "Holly"
+species = &"reindeer"
+price = 3200
+fur = Color(0.66, 0.44, 0.29, 1)
+belly = Color(0.96, 0.87, 0.74, 1)
+coat = Color(0.78, 0.16, 0.24, 1)
+scarf = Color(0.3, 0.66, 0.4, 1)
+
+[sub_resource type="Resource" id="c_flurry"]
+script = ExtResource("character")
+id = &"flurry"
+title = "Flurry"
+species = &"snowman"
+price = 6500
+fur = Color(0.96, 0.98, 1, 1)
+belly = Color(1, 0.52, 0.16, 1)
+coat = Color(0.86, 0.93, 1, 1)
+scarf = Color(0.9, 0.24, 0.3, 1)
+
+[sub_resource type="Resource" id="c_yuki"]
+script = ExtResource("character")
+id = &"yuki"
+title = "Yuki"
+species = &"yeti"
+price = 12000
+fur = Color(0.8, 0.92, 1, 1)
+belly = Color(0.45, 0.6, 0.86, 1)
+coat = Color(0.34, 0.42, 0.72, 1)
+scarf = Color(1, 0.62, 0.24, 1)
+
 [resource]
 script = ExtResource("catalog")
 rides = Array[ExtResource("ride")]([SubResource("timber"), SubResource("drift"), SubResource("birch"), SubResource("racer"), SubResource("sunset"), SubResource("glacier"), SubResource("owl"), SubResource("frost"), SubResource("comet"), SubResource("aurora")])
-characters = Array[ExtResource("character")]([SubResource("c_pip"), SubResource("c_bruno"), SubResource("c_mochi"), SubResource("c_olive"), SubResource("c_bolt"), SubResource("c_ember")])
+characters = Array[ExtResource("character")]([SubResource("c_pip"), SubResource("c_waddle"), SubResource("c_bruno"), SubResource("c_bao"), SubResource("c_mochi"), SubResource("c_holly"), SubResource("c_olive"), SubResource("c_flurry"), SubResource("c_bolt"), SubResource("c_yuki"), SubResource("c_ember")])

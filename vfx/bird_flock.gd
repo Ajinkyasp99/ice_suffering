@@ -24,6 +24,7 @@ func _ready() -> void:
 	multimesh.instance_count = COUNT
 	var material: ShaderMaterial = ShaderMaterial.new()
 	material.shader = SHADER
+	MoodLight.add(material)
 	material_override = material
 	custom_aabb = AABB(Vector3(-150, -150, -150), Vector3(300, 300, 300))
 	_places.resize(COUNT)

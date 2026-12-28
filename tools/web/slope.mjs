@@ -1,4 +1,5 @@
 // Plays the web build in Chrome: start, steer, hop, pause, finish, buy an upgrade, reload, check the save.
+// Space on the results goes straight on to the next ride.
 // Usage: node tools/web/slope.mjs <url> <output folder> [desktop|phone|tour|tree|stone]
 // "tree" and "stone" steer into the next one and check that the rider falls off.
 // "tour" follows the ice for a whole run and checks signs, ramps, flips, the jetpack and its birds.
@@ -82,7 +83,7 @@ if (device === 'tree' || device === 'stone') {
   if (held) await page.keyboard.up(held);
   for (const [what, name] of [['sign', 'signs are passed'], ['flip back', 'a back flip'], ['flip front', 'a front flip'], ['jetpack', 'the jetpack is picked up'], ['ride away', 'the ride goes away for the flight'], ['ride back', 'the ride comes back'], ['finished', 'the run ends']]) check(seen(what), name);
   check(slowest >= 45, `speed never dropped below ${slowest} m/s in ${Math.round(best)} m`);
-  check(sky >= 34, `${sky} of 40 sky coins collected in the first flight`);
+  check(sky >= 34, `${sky} coins from the 40 in the sky in the first flight (Rush doubles them)`);
   await wait(3200); await shot('result');
   console.log(events.filter((e) => /^(sign|flip|ramp|jetpack|ride|finished|crash)/.test(e)).join('\n'));
 } else if (phone) {
@@ -139,16 +140,16 @@ if (device === 'tree' || device === 'stone') {
     requestAnimationFrame(look);
   });
   home = ''; await page.keyboard.press('Space');
-  check(await until(() => home.includes(`coins=${money} `), 4000), `back at the start with ${money} coins`);
+  check(await until(() => home.includes(`coins=${money} `), 4000), `a new ride with ${money} coins`);
   await wait(900);
   const back = await page.evaluate(() => window.back);
   check(back.dark === 0, `no dark picture on the way back (${back.dark})`);
   check(back.longest < 600, `the way back does not hang (${back.longest} ms)`);
-  await wait(900); await shot('home-again');
+  await wait(900); await shot('ride-again');
   // Reload like a returning player.
   home = ''; await wait(1200); await page.reload();
   check(await until(() => home.includes(`coins=${money} `), 30000), 'money is still there after closing the page');
-  await wait(900); await page.mouse.click(size.width * 0.66, size.height * 0.50); await wait(700); await shot('shop');
+  await wait(900); await page.mouse.click(size.width * 0.74, size.height * 0.92); await wait(900); await shot('garage');
 }
 await context.close(); await browser.close();
 console.log(JSON.stringify({ home, failures, errors }));

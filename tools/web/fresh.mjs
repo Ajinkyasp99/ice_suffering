@@ -24,3 +24,18 @@ const html = fs.readFileSync(page, 'utf8');
 if (!html.includes('</title>')) throw new Error(`No title in ${page}`);
 const pacer = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'pacer.js'), 'utf8');
 if (!html.includes('window.pacer')) fs.writeFileSync(page, html.replace('</title>', `</title>\n<script>\n${pacer}</script>`));
+
+// For every sound that plays, the engine tells the game about 345 times a second how far it is. With the music and
+// the wind that is thousands of messages, which made slow phones stutter. The game only needs a rough place, so
+// they are added up and sent about 10 times a second.
+const reporter = path.join(path.dirname(file), 'index.audio.position.worklet.js');
+if (fs.existsSync(reporter)) {
+  const before = fs.readFileSync(reporter, 'utf8');
+  const each = "this.port.postMessage([parameters['id'][0], size]);";
+  const joined = `const id = parameters['id'][0];
+				if (this.id !== id) { this.id = id; this.sum = 0; this.blocks = 0; }
+				this.sum += size;
+				if (++this.blocks >= 32) { this.port.postMessage([id, this.sum]); this.sum = 0; this.blocks = 0; }`;
+  if (before.includes(each)) fs.writeFileSync(reporter, before.replace(each, joined));
+  else if (!before.includes('this.blocks')) { console.error('The engine reports sound positions in a new way: check tools/web/fresh.mjs'); process.exit(1); }
+}

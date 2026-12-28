@@ -14,6 +14,8 @@ func _initialize() -> void:
 	var profile: Profile = Profile.new(SaveStore.new(SAVE))
 	profile.coins = 3000
 	Profile.use(profile)
+	Settings.path = "user://flow_settings.cfg"
+	Settings.ready()
 	change_scene_to_file("res://core/slope_run.tscn")
 	_play(profile)
 
@@ -24,7 +26,8 @@ func _play(profile: Profile) -> void:
 	var fade: ColorRect = _run().get_node("Overlay/Ui").get("_fade") as ColorRect
 	_check(RenderingServer.get_default_clear_color().is_equal_approx(Color(fade.color, 1.0)), "the empty picture between two rides has the colour of the fade")
 
-	await _click("Characters")
+	await _click("Garage")
+	await _click("Riders")
 	await _click("Bruno")
 	_check(profile.coins == 3000, "looking costs nothing")
 	await _click("Buy")
@@ -41,10 +44,25 @@ func _play(profile: Profile) -> void:
 	await _click("Aurora")
 	await _click("Buy", false, false)
 	_check(profile.coins == 1700, "a ride that costs too much is refused")
-	await _click("Back")
+	await _click("Rides")
 	var cost: int = profile.upgrade_cost(&"launch")
 	await _click("Speed")
 	_check(profile.level(&"launch") == 1 and profile.coins == 1700 - cost, "upgrade bought")
+	await _click("Close garage")
+
+	var before: int = profile.coins
+	await _click("Goals")
+	await _click("Open today's gift")
+	await _click("Next gift tomorrow")
+	_check(profile.coins == before + 40, "the gift is opened once")
+	await _click("Close")
+	await _click("Settings")
+	await _click("Less motion")
+	_check(Settings.calm, "a setting is changed")
+	await _click("Less motion")
+	_check(not Settings.calm, "and back")
+	await _click("Close")
+	before = profile.coins
 
 	await _start()
 	_check(_run().state == SlopeRun.State.RIDING, "one tap starts the ride")
@@ -57,14 +75,12 @@ func _play(profile: Profile) -> void:
 		input.steer = clampf((goal - _run().rider.x) / 3.0, -1.0, 1.0)
 		await physics_frame
 	_check(_run().rider.has_crashed, "hitting a tree or rock ends the run (at %.0f m)" % _run().rider.distance)
-	_check(profile.runs == 1 and profile.coins > 1700 - cost, "money is kept after a crash (+%d)" % (profile.coins - 1700 + cost))
+	_check(profile.runs == 1 and profile.coins > before, "money is kept after a crash (+%d)" % (profile.coins - before))
 	await _wait(3.5)
-	await _click("Back to start")
+	await _click("Ride again")
 	await _wait(1.0)
-	_check(_run().state == SlopeRun.State.HOME and _run().rider.distance == 0.0, "back at the start")
-
-	await _start()
-	await _wait(3.0)
+	_check(_run().state == SlopeRun.State.RIDING and _run().rider.distance < 200.0, "a new ride starts at once")
+	await _wait(2.0)
 	(_run().get_node("Overlay/Ui") as GameUi).toggle_pause()
 	var stopped: float = _run().rider.distance
 	await _wait(0.5)
@@ -72,6 +88,20 @@ func _play(profile: Profile) -> void:
 	await _click("Back to start")
 	await _wait(1.0)
 	_check(not paused and profile.runs == 2 and _run().state == SlopeRun.State.HOME, "leaving from pause keeps the money")
+
+	var best: int = profile.best
+	await _click("Goals")
+	await _click("Ride this slope")
+	await _wait(1.0)
+	_check(_run().state == SlopeRun.State.RIDING and _run().run_seed == Weekly.slope_seed(), "the slope of the week starts")
+	await _wait(1.0)
+	(_run().get_node("Overlay/Ui") as GameUi).toggle_pause()
+	await _click("Back to start")
+	await _wait(1.0)
+	_check(profile.best == best and profile.best_of_week() > 0, "it keeps its own best (%d m)" % profile.best_of_week())
+	await _click("Back to the usual slope")
+	await _wait(1.0)
+	_check(_run().state == SlopeRun.State.HOME and _run().run_seed == 7, "back on the usual slope")
 
 	var saved: Profile = Profile.new(SaveStore.new(SAVE))
 	_check(saved.coins == profile.coins and saved.character_id == &"bruno" and saved.equipped == &"drift" and saved.level(&"launch") == 1, "all of it is saved")
@@ -127,7 +157,7 @@ func _click(text: String, last: bool = false, must_work: bool = true) -> void:
 
 
 func _shows(button: Button, text: String) -> bool:
-	if button.text == text:
+	if button.text == text or button.tooltip_text == text:
 		return true
 	for label: Node in button.find_children("*", "Label", true, false):
 		if (label as Label).text == text:

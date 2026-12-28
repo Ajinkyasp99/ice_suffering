@@ -15,7 +15,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	var held: bool = input.is_held() and is_visible_in_tree()
+	var held: bool = input.is_held() and Settings.ring and is_visible_in_tree()
 	if not held and _shown <= 0.0:
 		return
 	_shown = move_toward(_shown, 1.0 if held else 0.0, delta / 0.15)

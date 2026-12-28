@@ -5,4 +5,5 @@
 | `ui/fonts/Fredoka.ttf` | Google Fonts, The Fredoka Project Authors | SIL Open Font License 1.1, text in `ui/fonts/Fredoka-OFL.txt` |
 | Characters, rides, jetpack, birds, signs, trees, rocks, coins | Made for this game in code (`player/`, `vfx/mesh_kit.gd`) | Own work |
 | `vfx/snow_noise.png` | Made by `tools/godot/bake_noise.gd` | Own work |
+| `audio/*.wav`: all sounds and music | Computed by `tools/godot/bake_sounds.gd` | Own work |
 | `icon.svg` | Made for this game | Own work |

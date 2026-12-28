@@ -9,6 +9,8 @@ const FIRST: float = 70.0
 ## Obstacles start to close in on the ice here, and stop getting closer here.
 const EASY_UNTIL: float = 350.0
 const HARDEST_FROM: float = 4500.0
+## Passing this close, in metres, is a close call.
+const CLOSE: float = 1.0
 
 var title: String
 var spacing: float
@@ -91,12 +93,17 @@ func spot(terrain: SlopeTerrain, n: int) -> Vector4:
 
 ## True when a rider at this place touches the item.
 func touches(item: Vector4, x: float, y: float) -> bool:
+	return gap(item, x, y) < 0.0
+
+
+## Free metres between a rider at this place and the item. INF when the rider is above it or it is gone.
+func gap(item: Vector4, x: float, y: float) -> float:
 	var high: float = top * item.w / radius
 	var above: float = maxf(0.0, y - item.y)
 	if item.w <= 0.0 or above > high:
-		return false
+		return INF
 	var width: float = item.w * (1.0 - above / high) if pointed else item.w
-	return absf(x - item.x) < width + RIDER_HALF_WIDTH
+	return absf(x - item.x) - width - RIDER_HALF_WIDTH
 
 
 ## How far before its middle an item is hit.

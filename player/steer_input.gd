@@ -43,6 +43,7 @@ var _calm: float = 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	Settings.ready()
 
 
 func _physics_process(delta: float) -> void:
@@ -50,7 +51,7 @@ func _physics_process(delta: float) -> void:
 	var right: bool = Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D)
 	var down: bool = Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S)
 	# Keys ramp up quickly instead of snapping, so that a tap is a small correction.
-	_keys = move_toward(_keys, float(right) - float(left), delta / 0.09)
+	_keys = move_toward(_keys, float(right) - float(left), delta / 0.09 * Settings.turn)
 	var wanted: float = shape(_touch_steer) if _finger != -1 else _keys
 	_calm = lerpf(_calm, wanted, 1.0 - exp(-delta / CALM_SECONDS))
 	if absf(wanted - _calm) < 0.01:
@@ -94,7 +95,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
 		if touch.pressed:
-			_reach = tuning.steer_reach * minf(width, get_viewport().get_visible_rect().size.y)
+			_reach = tuning.steer_reach / Settings.turn * minf(width, get_viewport().get_visible_rect().size.y)
 			press(touch.index, touch.position)
 		else:
 			release(touch.index)
@@ -136,7 +137,7 @@ func release(finger: int) -> void:
 func drag(finger: int, position: Vector2, screen_width: float) -> void:
 	if finger != _finger:
 		return
-	_reach = tuning.steer_reach * screen_width
+	_reach = tuning.steer_reach / Settings.turn * screen_width
 	_finger_y = position.y
 	# Move the centre along, so that turning back always reacts at once.
 	_centre.x = clampf(_centre.x, position.x - _reach, position.x + _reach)

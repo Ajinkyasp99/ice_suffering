@@ -258,10 +258,46 @@ func test_steering_feels_the_same_on_snow_ice_and_air() -> void:
 	check(slowest < _tuning.steer_response * 1.6, "no surface is much slower than another")
 
 
-func test_a_phone_keeps_the_rider_near_the_middle() -> void:
+func test_the_rider_stays_on_screen_where_the_player_steers() -> void:
 	for half: float in [4.5, 7.0, 16.0]:
-		var lag: float = _tuning.side_speed / SlopeCamera.follow_rate(half, _tuning.side_speed)
-		check(lag / half <= 0.25, "at most a quarter of the way to the edge (%.2f at %.1f m)" % [lag / half, half])
+		var room: float = SlopeCamera.room(half)
+		for way: float in [1.0, -1.0]:
+			var x: float = 0.0
+			var camera: float = 0.0
+			for i: int in 60:
+				var to: float = x + way * _tuning.side_speed * TICK
+				camera = SlopeCamera.follow(camera, x, to, room)
+				x = to
+				check(absf(x - camera) <= room + 0.001, "never further out than the room")
+			check((x - camera) * way > room * 0.8, "a long turn ends well off the middle (%.2f of %.2f m)" % [absf(x - camera), room])
+			var held: float = x - camera
+			for i: int in 300:
+				camera = SlopeCamera.follow(camera, x, x, room)
+			check_near(x - camera, held, 0.001, "and stays there after letting go")
+			var resting: float = camera
+			camera = SlopeCamera.follow(camera, x, x - way * room * 0.5, room)
+			check_near(camera, resting, 0.001, "turning back moves the rider, not the camera")
+
+
+func test_a_phone_keeps_the_rider_away_from_the_screen_edge() -> void:
+	for half: float in [4.5, 7.0, 16.0]:
+		check(SlopeCamera.room(half) / half <= 0.4, "well inside the screen (%.2f at %.1f m)" % [SlopeCamera.room(half) / half, half])
+
+
+func test_the_camera_starts_to_follow_softly() -> void:
+	var room: float = SlopeCamera.room(6.0)
+	var x: float = 0.0
+	var camera: float = 0.0
+	var before: float = 0.0
+	var worst: float = 0.0
+	for i: int in 90:
+		var to: float = x + 12.0 * TICK
+		var now: float = SlopeCamera.follow(camera, x, to, room)
+		worst = maxf(worst, absf((now - camera) - before))
+		before = now - camera
+		camera = now
+		x = to
+	check(worst < 12.0 * TICK * 0.35, "no jolt when the camera sets off (%.3f m in a tick)" % worst)
 
 
 func test_flick_up_hops_once() -> void:

@@ -66,24 +66,57 @@ func _draw_character() -> void:
 				_pill(Vector2(side * 17, -28), Vector2(side * 23, -52), 9, belly)
 			&"dragon":
 				draw_colored_polygon([Vector2(side * 12, -30), Vector2(side * 32, -24), Vector2(side * 36, -60)], belly)
+			&"panda":
+				draw_circle(Vector2(side * 34, -30), 17, belly, true, -1.0, true)
+			&"reindeer":
+				var horn: Color = Color(0.80, 0.64, 0.40)
+				_pill(Vector2(side * 14, -28), Vector2(side * 30, -60), 7, horn)
+				_pill(Vector2(side * 21, -42), Vector2(side * 38, -46), 6, horn)
+				_pill(Vector2(side * 42, -12), Vector2(side * 58, -20), 14, fur.darkened(0.1))
+			&"yeti":
+				draw_colored_polygon([Vector2(side * 26, -34), Vector2(side * 46, -18), Vector2(side * 56, -52)], Color(0.92, 0.84, 0.66))
 			&"robot":
 				draw_rect(Rect2(side * 50 - 6, -8, 12, 24), _character.scarf)
 	if _character.species == &"robot":
 		draw_line(Vector2(0, -30), Vector2(0, -52), dark, 5)
 		draw_circle(Vector2(0, -54), 8, _character.scarf, true, -1.0, true)
-		draw_style_box(UiKit.box(fur, 16), Rect2(-46, -34, 92, 74))
-		draw_style_box(UiKit.box(dark, 12), Rect2(-36, -18, 72, 38))
+		draw_style_box(UiKit.box(fur, 16.0 / UiKit.SCALE), Rect2(-46, -34, 92, 74))
+		draw_style_box(UiKit.box(dark, 12.0 / UiKit.SCALE), Rect2(-36, -18, 72, 38))
 	else:
 		draw_set_transform_matrix(_oval())
 		draw_circle(Vector2.ZERO, 42, fur, true, -1.0, true)
-		draw_circle(Vector2(0, 16), 24, belly, true, -1.0, true)
+		match _character.species:
+			&"penguin":
+				for side: float in [-1.0, 1.0]:
+					draw_circle(Vector2(side * 14, -1), 18, belly, true, -1.0, true)
+				draw_circle(Vector2(0, 16), 25, belly, true, -1.0, true)
+			&"panda":
+				for side: float in [-1.0, 1.0]:
+					draw_circle(Vector2(side * 17, -3), 13, belly, true, -1.0, true)
+			&"yeti":
+				draw_circle(Vector2(0, 5), 31, belly, true, -1.0, true)
+			&"snowman":
+				# Pale on a pale card, so it needs an edge.
+				draw_arc(Vector2.ZERO, 42, 0.0, TAU, 48, Color(0.62, 0.76, 0.90), 3.0, true)
+			_:
+				draw_circle(Vector2(0, 16), 24, belly, true, -1.0, true)
 		_reset_transform()
 	for side: float in [-1.0, 1.0]:
 		if _character.species == &"owl":
 			draw_circle(Vector2(side * 18, -2), 17, belly, true, -1.0, true)
-		draw_circle(Vector2(side * 18, -2), 7, belly if _character.species == &"robot" else dark, true, -1.0, true)
-	if _character.species == &"owl":
-		draw_colored_polygon([Vector2(-8, 8), Vector2(8, 8), Vector2(0, 24)], Color(1.0, 0.70, 0.22))
+		if _character.species == &"yeti":
+			draw_circle(Vector2(side * 17, -2), 11, Color.WHITE, true, -1.0, true)
+		var bright: bool = _character.species in [&"robot", &"panda"]
+		draw_circle(Vector2(side * 18, -2), 5 if _character.species == &"panda" else 7, (belly if _character.species == &"robot" else Color.WHITE) if bright else dark, true, -1.0, true)
+	if _character.species in [&"owl", &"penguin"]:
+		draw_colored_polygon([Vector2(-9, 7), Vector2(9, 7), Vector2(0, 23)], Color(1.0, 0.62, 0.18))
+	elif _character.species == &"snowman":
+		draw_colored_polygon([Vector2(-5, 5), Vector2(-3, 16), Vector2(40, 16)], belly)
+		draw_rect(Rect2(-24, -66, 48, 34), dark)
+		draw_rect(Rect2(-24, -42, 48, 9), _character.scarf)
+		_pill(Vector2(-36, -32), Vector2(36, -32), 8, dark)
+	elif _character.species == &"reindeer":
+		draw_circle(Vector2(0, 12), 10, Color(0.95, 0.16, 0.18), true, -1.0, true)
 	elif _character.species != &"robot":
 		draw_circle(Vector2(0, 11), 6, dark if _character.species != &"bunny" else belly.darkened(0.15), true, -1.0, true)
 

@@ -130,5 +130,5 @@ void fragment() {
 		colour *= 1.0 - 0.42 * fallen * (1.0 - smoothstep(0.3, 1.3, near));
 	}
 
-	ALBEDO = SCREEN(mix(colour, HAZE, haze));
+	ALBEDO = SCREEN(in_mood(colour, haze, 0.0));
 }

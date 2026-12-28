@@ -74,10 +74,10 @@ The owner tried the lane build, found it too ordinary, and supplied a screen rec
 ### What the game is now (owner's decisions)
 
 - **Loop:** one tap starts a gentle roll that gathers speed by itself (no launch push, by the owner's wish). Speed then never fades: it holds, slowly grows from 46 to 62 m/s, and hills and pads add to it. A run ends only at a tree, stone or crystal. Get money, buy, get further.
-- **Shop:** 10 rides (sleds, boards, skis) and 6 characters, bought with collected money, with a question before buying. Each ride has Speed, Glide and Income upgrades with 10 levels.
+- **Garage:** 10 rides (sleds, boards, skis) and 11 riders (fox, penguin, bear, panda, bunny, reindeer, owl, snowman, robot, yeti, dragon), bought with collected money, with a question before buying. Each ride has Speed, Glide and Income upgrades with 10 levels.
 - **Coins:** taken just before contact and pulled into the rider. Jumps also take coins below, and the jetpack pulls them in from 7 m.
 - **Smoothness:** `core/quality.gd` aims for the screen's own rate (60, 120, 144 Hz) in small steps, then an even half rate. It keeps the sharpest step that is about as fast as the fastest one, draws every step once while loading (the first change used to freeze a ride for 0.3 s), and gives a better picture back after a clean ride. Browsers give up smooth edges before resolution, the app the other way round. On the web `tools/web/pacer.js` measures the rate and keeps the rhythm. `tools/web/smooth.mjs` lists every stutter and can imitate a phone; `tools/web/cost.mjs` compares what a picture costs.
-- **Control:** measured against the owner's reference recording. The rider stays within about a quarter of the way from the middle to the screen edge, also on a tall phone (`SlopeCamera.follow_rate`). Small finger movements make small turns (`SteerInput.shape`), turns start softly (`steer_ease`), and snow, ice and air answer almost alike. Only a quick, straight flick or pull does a trick, so a steering thumb never flips by accident. A faint ring shows where straight ahead is.
+- **Control:** measured against the owner's reference recording. The rider stays on the part of the screen that the player steers to, by the owner's wish, up to about a third of the way from the middle to the edge, also on a tall phone (`SlopeCamera.follow`). The camera never puts the rider back in the middle by itself. Small finger movements make small turns (`SteerInput.shape`), turns start softly (`steer_ease`), and snow, ice and air answer almost alike. Only a quick, straight flick or pull does a trick, so a steering thumb never flips by accident. A faint ring shows where straight ahead is.
 - **Clearness:** smooth edges, a 512 px ice texture with mipmaps, and haze that starts after about 100 m. Phone and web show the same colours: every shader ends in `SCREEN(...)` from `look.gdshaderinc`. Compare with `tools/preview.sh` and `RENDERER=mobile`.
 - **Difficulty:** obstacles start 11 m from the ice and close in until 4.5 km. A test checks that a way of 6 m or more is always free.
 - **Crash:** every tree, rock and crystal is as solid as it is drawn. It throws the rider off, ends the run, keeps the money, and leads back to the start.
@@ -86,6 +86,23 @@ The owner tried the lane build, found it too ordinary, and supplied a screen rec
 - **Jetpack:** rare, by the owner's wish: the first at 900-1300 m, then one about every 2.6 km. The ride drops away and the rider flies flat like a superhero, one fist ahead. The ride swings back under the feet before landing. 7 s of flight along a trail of 40 coins, with a flock of pink geese.
 - **Flips:** flick up in the air for a back flip, pull down for a front flip. They pay money and give speed. Big jumps flip by themselves for show and pay nothing.
 
+### New interface and features (2026-12-28)
+
+The owner approved a design board, and all of it is built: new screens for start, garage, goals, settings, ride, pause and results, and ten features.
+
+- **Look:** solid snow-white panels, navy ink, and orange buttons like the signs on the slope (`ui/ui_kit.gd`). Sizes are given for a phone that is 390 wide; `UiKit.px` turns them into interface pixels. A laptop shows the same parts in a column on the right.
+- **Sound:** `tools/godot/bake_sounds.gd` computes every file in `audio/`. `SoundBox` plays them and lives outside the scene, so the music goes on between rides. Three music layers join in with speed and Rush.
+- **Close calls:** less than 1 m from something solid pays 5 coins, times the ride's income.
+- **Rush:** flips, close calls and airtime fill a meter. A full one gives 8 s of more speed and double coins (`player/rush.gd`).
+- **Best distance:** the golden gate was already there. New are the countdown over the last 500 m and the cheer.
+- **Goals:** three at a time out of an endless list, each paid once (`shop/goals.gd`).
+- **Magnet and shield:** one of them about every 820 m near the ice. The magnet lasts 10 s, the shield breaks at the first hit (`pickups/powers.gd`).
+- **Daily gift:** seven gifts from 40 to 300 coins, one for each day played. A missed day loses nothing.
+- **Slope of the week:** the same for everyone from Monday to Sunday (UTC), with its own best.
+- **Light:** day, evening, night with northern lights and storm, one after the other every 1,500 m (`track/sky_mood.gd`). `MoodLight` sets it on each material. "global uniform" is not used: the OpenGL renderer loses those for one picture whenever the picture quality changes, which was a black flash.
+- **Avalanche:** first at about 3.3 km, then about every 4.3 km, for 14 s. On the ice a rider gets away, beside it hardly.
+- **Browser sound:** the engine reports the place of every sound 345 times a second, which made slow phones stutter. `tools/web/fresh.mjs` joins those reports after each export.
+
 ### Checked on 2026-12-26
 
 - [x] 36 rule tests and a click-through test (buy, cancel, upgrade, launch, tree crash, back to start, pause, save)
@@ -93,7 +110,7 @@ The owner tried the lane build, found it too ordinary, and supplied a screen rec
 - [x] Chrome: keyboard, touch, signs, flips, jetpack, save after reload, new version after one reload (`tools/web/fresh.mjs`), falls at a tree and a stone, sky coins, a steady 144 fps on the owner's 144 Hz screen (858 of 863 pictures on time at full resolution)
 - [x] Android emulator, Vulkan and OpenGL: launch, steer, Back button, pause. The jetpack was not reached there
 - [ ] Real phone, Firefox, Edge
-- [ ] Sound and music, missions, settings screen, magnet and shield, release files
+- [ ] Release files
 
 Phases 2 to 6 below describe the lane game and are kept only as a list of ideas from the spec.
 

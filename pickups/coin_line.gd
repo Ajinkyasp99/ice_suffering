@@ -20,6 +20,9 @@ const AHEAD: float = 1.6
 ## The jetpack pulls coins in from all around.
 const JET_REACH: float = 7.0
 const JET_AHEAD: float = 9.0
+## The magnet reaches across most of the slope.
+const MAGNET_REACH: float = 10.0
+const MAGNET_AHEAD: float = 7.0
 const REACH_Y: float = 3.2
 ## In a jump, coins below the rider count too. From the camera they look like they are in the way.
 const REACH_DOWN: float = 10.0
@@ -28,6 +31,9 @@ const BEHIND: float = 24.0
 ## x, y, distance, and 1 while the coin is there.
 var spots: PackedVector4Array = []
 var taken: int = 0
+## Each coin counts this often.
+var worth: int = 1
+var magnet: bool = false
 
 var _terrain: SlopeTerrain
 var _next_group: int = 0
@@ -46,15 +52,15 @@ func _init(terrain: SlopeTerrain) -> void:
 func step(rider: SlopeRider) -> int:
 	# Groups can overlap near ramps, so every coin is checked, not only the next one in the list.
 	var flying: bool = rider.jet_left > 0.0
-	var reach_x: float = JET_REACH if flying else REACH_X
-	var reach_up: float = JET_REACH if flying else REACH_Y
+	var reach_x: float = MAGNET_REACH if magnet else JET_REACH if flying else REACH_X
+	var reach_up: float = JET_REACH if flying or magnet else REACH_Y
 	var reach_down: float = JET_REACH if flying else REACH_DOWN
-	var to: float = rider.distance + (JET_AHEAD if flying else AHEAD)
+	var to: float = rider.distance + (JET_AHEAD if flying else MAGNET_AHEAD if magnet else AHEAD)
 	for slot: int in COUNT + SKY:
 		var spot: Vector4 = spots[slot]
 		if spot.w > 0.0 and spot.z > _last_distance and spot.z <= to and absf(spot.x - rider.x) < reach_x and spot.y - 1.0 - rider.y < reach_up and rider.y - spot.y + 1.0 < reach_down:
 			spots[slot].w = 0.0
-			taken += 1
+			taken += worth
 			collected.emit(slot)
 	_last_distance = rider.distance
 	if spots[_oldest + GROUP - 1].z < rider.distance - BEHIND:

@@ -62,6 +62,9 @@ extends Resource
 @export var coins_per_100_m: float = 4.0
 @export var coins_per_air_second: float = 1.0
 @export var coins_per_flip: float = 2.0
+@export var coins_per_close_call: float = 5.0
+## For getting away from an avalanche.
+@export var coins_per_escape: float = 50.0
 
 @export_group("Camera")
 @export var fov_min: float = 62.0

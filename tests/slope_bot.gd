@@ -12,6 +12,16 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 	var rider: SlopeRider = SlopeRider.new(tuning, terrain)
 	var coins: CoinLine = CoinLine.new(terrain)
 	var jets: JetLine = JetLine.new(terrain)
+	var rush: Rush = Rush.new()
+	var powers: Powers = Powers.new(terrain)
+	var avalanche: Avalanche = Avalanche.new(terrain)
+	var close: int = 0
+	var chases: Array[int] = [0]
+	var caught: Array[bool] = [false]
+	avalanche.started.connect(func() -> void: chases[0] += 1)
+	avalanche.caught.connect(func() -> void:
+		caught[0] = true
+		rider.crash())
 	var layouts: Array[ObstacleLayout] = ObstacleLayout.solids()
 	var reached: Array[int] = [0, 0, 0, 0]
 	# Obstacles between the rider and 160 m ahead, with the layout of each.
@@ -44,11 +54,21 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 			flights += 1
 			rider.start_jet()
 			coins.fill_sky(rider.distance, maxf(rider.forward_speed, tuning.jet_speed), tuning.jet_seconds)
+		rush.step(1.0 / 60.0, rider)
+		powers.step(1.0 / 60.0, rider)
+		avalanche.step(1.0 / 60.0, rider)
+		coins.magnet = powers.magnet_left > 0.0
+		coins.worth = 2 if rush.is_on() else 1
 		coins.step(rider)
 		for i: int in range(near.size() - 1, -1, -1):
 			if near[i].z - near_kind[i].front() < rider.distance:
-				if near_kind[i].touches(near[i], rider.x, rider.y):
-					rider.crash()
+				var gap: float = near_kind[i].gap(near[i], rider.x, rider.y)
+				if gap < 0.0:
+					if not powers.take_hit():
+						rider.crash()
+				elif gap < ObstacleLayout.CLOSE:
+					close += 1
+					rush.add(Rush.CLOSE_CALL)
 				near.remove_at(i)
 				near_kind.remove_at(i)
 		# Pads sit on the ice once a cell, as in track/scenery.gd.
@@ -60,8 +80,8 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 		ticks += 1
 	return {
 		"distance": rider.distance, "seconds": ticks / 60.0, "coins": coins.taken, "flights": flights, "air": rider.total_air_seconds,
-		"crashed": rider.has_crashed,
-		"earned": Earnings.total(tuning, rider.distance, coins.taken, rider.total_air_seconds, profile.strength(&"income")),
+		"crashed": rider.has_crashed, "close": close, "rushes": rush.count, "chases": chases[0], "escapes": avalanche.escapes, "caught": caught[0], "flips": 0,
+		"earned": Earnings.total(tuning, rider.distance, coins.taken, rider.total_air_seconds, profile.strength(&"income"), close, avalanche.escapes),
 	}
 
 

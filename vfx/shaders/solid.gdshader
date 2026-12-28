@@ -30,5 +30,5 @@ void fragment() {
 	vec3 colour = SHOWN(tint) * paint * mix(vec3(0.62, 0.72, 0.92), vec3(1.12, 1.08, 1.02), light);
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	colour += vec3(0.55, 0.78, 1.0) * rim * (0.22 + gloss);
-	ALBEDO = SCREEN(mix(colour, HAZE, haze));
+	ALBEDO = SCREEN(in_mood(colour, haze, vertex_colours && near_shrink ? 0.12 : 0.55));
 }
