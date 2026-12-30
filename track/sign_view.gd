@@ -3,31 +3,24 @@ extends Node3D
 ## Draws the sign boards that are near. A few nodes are reused, so nothing is created during a run.
 
 const POOL: int = 7
-## Drawn at half of the model size, so that signs never block the view.
-const SIZE: float = 0.5
+const BOARDS: Dictionary[StringName, ArrayMesh] = {
+	&"jump": preload("res://items/models/sign_jump.res"),
+	&"left": preload("res://items/models/sign_left.res"),
+	&"right": preload("res://items/models/sign_right.res"),
+	&"drop": preload("res://items/models/sign_drop.res"),
+}
 
 @export var run: SlopeRun
 
-var _meshes: Dictionary[StringName, ArrayMesh] = {}
 var _nodes: Array[MeshInstance3D] = []
 var _distances: PackedFloat32Array = []
 var _next: int = 0
 
 
 func _ready() -> void:
-	for kind: StringName in [&"jump", &"left", &"right", &"drop"]:
-		_meshes[kind] = MeshKit.sign_board(kind)
-	var material: ShaderMaterial = ShaderMaterial.new()
-	material.shader = load("res://vfx/shaders/solid.gdshader") as Shader
-	material.set_shader_parameter("vertex_colours", true)
-	MoodLight.add(material)
 	for i: int in POOL:
-		var node: MeshInstance3D = MeshInstance3D.new()
-		node.material_override = material
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.scale = Vector3.ONE * SIZE
+		var node: MeshInstance3D = ItemLook.add(self, BOARDS[&"jump"], ItemLook.scenery())
 		node.visible = false
-		add_child(node)
 		_nodes.append(node)
 		_distances.append(-1000.0)
 	run.board_ahead.connect(_place)
@@ -37,7 +30,7 @@ func _ready() -> void:
 
 func _place(board: TrailSigns.Board) -> void:
 	var node: MeshInstance3D = _nodes[_next]
-	node.mesh = _meshes[board.kind]
+	node.mesh = BOARDS[board.kind]
 	node.position = Vector3(board.x, run.terrain.height(board.x, board.distance), 0.0)
 	# Turned a little towards the ice.
 	node.rotation.y = -0.2 * signf(board.x - run.terrain.path_x(board.distance))

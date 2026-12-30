@@ -1,6 +1,6 @@
 class_name JetView
 extends Node3D
-## The jetpack that waits on the ice: it floats and turns inside a golden ring.
+## The jetpack that waits on the ice: it floats and turns inside a ring of light.
 
 @export var run: SlopeRun
 
@@ -13,12 +13,7 @@ func _ready() -> void:
 	_pack = JetPack.new()
 	add_child(_pack)
 	_pack.scale = Vector3.ONE * 2.1
-	_ring = ShapeKit.group(self)
-	ShapeKit.add(_ring, ShapeKit.torus(1.75, 2.05), Color(1.0, 0.80, 0.25), Vector3.ZERO, Vector3(PI / 2, 0, 0))
-	for i: int in 6:
-		var a: float = TAU * i / 6.0
-		ShapeKit.add(_ring, ShapeKit.ball(0.20), Color(1.0, 0.96, 0.75), Vector3(sin(a), cos(a), 0) * 1.9)
-	ShapeKit.merge(_ring)
+	_ring = ItemLook.add(self, preload("res://items/models/ring_jet.res"))
 
 
 func _process(delta: float) -> void:

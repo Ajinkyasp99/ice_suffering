@@ -19,11 +19,9 @@ var _clear: float = 0.0
 
 
 func _ready() -> void:
-	var kit: MeshKit = MeshKit.new()
-	kit.coin()
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = kit.done()
+	multimesh.mesh = preload("res://items/models/coin.res")
 	multimesh.instance_count = CoinLine.COUNT + CoinLine.SKY
 	_material.shader = SHADER
 	MoodLight.add(_material)

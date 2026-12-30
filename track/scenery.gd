@@ -23,6 +23,9 @@ const NOISE: Texture2D = preload("res://vfx/snow_noise.png")
 
 const CRAG_SHADER: Shader = preload("res://vfx/shaders/crag.gdshader")
 const CRAGS: Array[ArrayMesh] = [preload("res://track/crag_wall.res"), preload("res://track/crag_tower.res"), preload("res://track/crag_rib.res")]
+const FLAG: ArrayMesh = preload("res://items/models/flag.res")
+const START_GATE: ArrayMesh = preload("res://items/models/gate_start.res")
+const BEST_GATE: ArrayMesh = preload("res://items/models/gate_best.res")
 
 const HIDDEN: Transform3D = Transform3D(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 
@@ -73,7 +76,7 @@ func _ready() -> void:
 	_add(NatureKit.stones(1, Vector3(1.9, 1.9, 1.7)), 22, solids[2], granite)
 	_add_crags()
 	_add(NatureKit.stones(6, Vector3(2.1, 2.3, 1.9)), 13, solids[3], granite)
-	_add(MeshKit.flag(rng), 17, _plain(70, 22.0, 0.5, 0.5, 1.0))
+	_add(FLAG, 17, _plain(70, 22.0, 0.5, 0.5, 1.0), ItemLook.scenery())
 	_arches = _add(MeshKit.arch(rng), 1, _plain(ARCH_SALT, ARCH_SPACING, 0.0, 0.0, 1.0))
 	var flat: ShaderMaterial = _material.duplicate() as ShaderMaterial
 	flat.set_shader_parameter("stays", true)
@@ -85,9 +88,9 @@ func _ready() -> void:
 		for slot: int in kind.count:
 			_place(kind, slot)
 		_refine(kind, 0.0)
-	_add_marker(MeshKit.gate(Color(0.98, 0.45, 0.30)), 48.0, "")
+	_add_marker(START_GATE, 48.0, "")
 	if run.best > 60:
-		_add_marker(MeshKit.gate(Color(1.0, 0.78, 0.22)), run.best, "BEST %d m" % run.best)
+		_add_marker(BEST_GATE, run.best, "BEST %d m" % run.best)
 
 
 ## Items stay in order along the slope, so only the front of each line needs a look.
@@ -164,7 +167,7 @@ func _process(_delta: float) -> void:
 func _add_marker(mesh: ArrayMesh, distance: float, text: String) -> void:
 	var node: MeshInstance3D = MeshInstance3D.new()
 	node.mesh = mesh
-	node.material_override = _material
+	node.material_override = ItemLook.scenery()
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var x: float = run.terrain.path_x(distance)
 	node.position = Vector3(x, minf(run.terrain.height(x - 11.0, distance), run.terrain.height(x + 11.0, distance)), 0.0)
@@ -178,10 +181,11 @@ func _add_marker(mesh: ArrayMesh, distance: float, text: String) -> void:
 		label.text = text
 		label.font = UiKit.font(700)
 		label.font_size = 120
-		label.pixel_size = 0.011
+		label.pixel_size = 0.0078
 		label.outline_size = 0
-		label.modulate = Color(0.10, 0.18, 0.38)
-		label.position = Vector3(0, 8.3, 0.32)
+		label.modulate = Color(1.0, 0.89, 0.48)
+		# On the board that hangs from the arch.
+		label.position = Vector3(0, 7.6, 0.42)
 		node.add_child(label)
 
 
