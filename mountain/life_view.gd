@@ -7,6 +7,8 @@ extends Node3D
 const AHEAD: float = 250.0
 const BEHIND: float = 75.0
 const HOMES: int = 1
+## Things of a scene that are set down at its next place in one picture.
+const AT_ONCE: int = 3
 const SHADES: int = 40
 
 @export var run: SlopeRun
@@ -24,6 +26,8 @@ var _shades: MultiMesh
 var _shade_count: int = 0
 var _first_frames: int = 3
 var _clock: float = 0.0
+## The scene that is on its way to its next place.
+var _moving: LifeScene
 
 
 func _ready() -> void:
@@ -94,18 +98,6 @@ func greets() -> bool:
 	return false
 
 
-## Where the next or present scene is: how far ahead, and on which side most of it stands. Zero when there is none.
-func ahead() -> Vector2:
-	var best: Vector2 = Vector2.ZERO
-	var least: float = INF
-	for scene: LifeScene in _scenes:
-		var far: float = scene.distance - run.view_distance
-		if far > -5.0 and far < least:
-			least = far
-			best = Vector2(far, scene.side)
-	return best
-
-
 func _process(delta: float) -> void:
 	if _first_frames > 0:
 		_first_frames -= 1
@@ -121,8 +113,16 @@ func _process(delta: float) -> void:
 	_dust.step(delta, run.view_distance)
 
 
-## Moves a scene that the rider has passed to its next place, only one in each picture.
+## Moves a scene that the rider has passed to its next place, only one at a time and a few things in each picture.
 func _move_on() -> void:
+	if _moving != null:
+		# Before the start there is time, and the first scenes have to be there soon.
+		for i: int in AT_ONCE if run.state == SlopeRun.State.RIDING else 100:
+			if _moving.is_placed():
+				_moving = null
+				return
+			_moving.place_more()
+		return
 	for k: int in _scenes.size():
 		if _keep(_scenes[k], _next, k, _scenes.size(), run.life.spot):
 			return
@@ -136,14 +136,20 @@ func _keep(scene: LifeScene, next: PackedInt32Array, k: int, count: int, find: C
 		return false
 	var spot: LifeLine.Spot = find.call(next[k])
 	next[k] += count
-	scene.place(run.terrain, spot.distance, spot.side)
+	# Moving takes a few pictures, so it never goes to a place that is already behind the rider.
+	while spot.distance < run.view_distance - BEHIND:
+		spot = find.call(next[k])
+		next[k] += count
+	scene.move_to(run.terrain, spot.distance, spot.side)
+	scene.visible = false
+	_moving = scene
 	return true
 
 
 func _show(scene: LifeScene, delta: float) -> void:
 	var far: float = scene.distance - run.view_distance
-	if scene.scale.y != 1.0:
-		# Still waits for its first place, tiny.
+	if scene.scale.y != 1.0 or not scene.is_placed():
+		# Still waits for its first place, tiny, or is on its way to the next one.
 		return
 	scene.visible = far < AHEAD and far > -BEHIND
 	if not scene.visible:

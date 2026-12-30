@@ -22,6 +22,22 @@ func test_same_seed_same_slope() -> void:
 		check_equal(a.height(i % 30 - 15.0, i * 37.0), b.height(i % 30 - 15.0, i * 37.0), "height %d" % i)
 
 
+## height() has the waves written out for speed. It must stay the sum of the parts that the rest of the game asks for.
+func test_height_is_the_sum_of_its_parts() -> void:
+	var worst: float = 0.0
+	for seed_value: int in [1, 5]:
+		var terrain: SlopeTerrain = SlopeTerrain.new(seed_value)
+		for i: int in 6000:
+			var s: float = i * 3.7
+			var x: float = terrain.path_x(s) + (i * 7 % 160) - 80.0
+			var bump: float = terrain._kicker_height(x, s)
+			var swell: float = 0.72 + 0.28 * sin(terrain._phase(2, s))
+			var hills: float = swell * (6.4 * sin(terrain._phase(0, s)) + 3.6 * sin(terrain._phase(1, s))) + 0.7 * sin(x * 0.11 + terrain._phase(3, s))
+			var sum: float = terrain.mountain(s) + hills + terrain.edge(x, s) - 0.7 * terrain.ice(x, s) + bump
+			worst = maxf(worst, absf(terrain.height(x, s) - sum))
+	check(worst < 0.0001, "height and its parts differ by %.6f m" % worst)
+
+
 func test_ground_has_no_steps_except_jump_lips() -> void:
 	var terrain: SlopeTerrain = SlopeTerrain.new(5)
 	var worst: float = 0.0

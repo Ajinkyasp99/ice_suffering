@@ -22,6 +22,8 @@ Every character does this. Pip always wears goggles on the forehead. The others 
 - Nothing can end the run during the fright and for 0.9 s after it. What the rider touches then bursts into snow.
 - An avalanche waits for a way down, with the rider on the snow and no ramp close ahead.
 - The wall speeds up together with the rider, so it is as dangerous as before. The speed cap rises by the same share.
+- The wall moves by itself, in surges, so the distance changes all the time. It does not stop for a rider who falls: it rolls over them and comes to rest (2026-12-31).
+- Between the rock walls of the gorge the sides fall back, and all the snow comes from behind, from wall to wall (2026-12-31).
 - Crystals become boulders in the same places, so the slopes keep their layout. Boulders are low enough to jump over.
 - "Less motion": the camera stays behind the rider and time does not slow. The rules are the same.
 

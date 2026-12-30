@@ -161,10 +161,6 @@ func _initialize() -> void:
 	if args.size() > 0 and args[0].begins_with("ghost"):
 		_add_ghost(profile, 8.0 if args[0] == "ghostfall" else 40.0)
 	Settings.path = "user://recording_settings.cfg"
-	# A picture of another shape than a phone, like SIZE=1280x620.
-	if OS.has_environment("SIZE"):
-		var wanted: PackedStringArray = OS.get_environment("SIZE").split("x")
-		root.size = Vector2i(int(wanted[0]), int(wanted[1]))
 	var scene: SlopeRun = (load("res://core/slope_run.tscn") as PackedScene).instantiate() as SlopeRun
 	var bot: Bot = Bot.new()
 	bot.run = scene

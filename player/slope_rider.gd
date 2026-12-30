@@ -7,7 +7,6 @@ signal landed(impact: float, air_seconds: float)
 ## Hit a tree or a rock: the rider falls off and the run is over.
 signal crashed
 signal jet_started
-signal jet_ended
 
 ## Climb speed over the surface, in m/s, that counts as a launch.
 const LAUNCH_MARGIN: float = 0.12
@@ -168,7 +167,6 @@ func _step_jet(delta: float) -> void:
 	if jet_left <= 0.0:
 		jet_left = 0.0
 		air_seconds = 0.0
-		jet_ended.emit()
 
 
 func _step_speed(delta: float) -> void:

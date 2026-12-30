@@ -351,6 +351,28 @@ func test_scene_leaves_its_loading_place() -> void:
 	scene.free()
 
 
+## A scene moves on a few things at a time, so that no picture has to wait for it.
+func test_scene_moves_on_in_small_steps() -> void:
+	var terrain: SlopeTerrain = SlopeTerrain.new(1)
+	for kind: StringName in LifeLine.KINDS:
+		var scene: LifeScene = LifeScenes.make(kind)
+		scene.move_to(terrain, 900.0, 1.0)
+		check(not scene.is_placed(), "%s: is not there at once" % kind)
+		var steps: int = 0
+		while not scene.is_placed() and steps < 1000:
+			scene.place_more()
+			steps += 1
+		# It is set down hundreds of metres before the rider gets there.
+		check(steps / float(LifeView.AT_ONCE) < 60.0, "%s: is there within a second, %d steps" % [kind, steps])
+		var there: Array[Vector3] = []
+		for person: Spectator in scene.people:
+			there.append(person.position)
+		scene.place(terrain, 900.0, 1.0)
+		for i: int in there.size():
+			check_equal(scene.people[i].position, there[i], "%s: person %d stands in the same place" % [kind, i])
+		scene.free()
+
+
 func test_scenes_are_built_only_once() -> void:
 	var line: LifeLine = LifeLine.new(SlopeTerrain.new(5))
 	check(LifeLine.new(SlopeTerrain.new(5)).spot(3) == line.spot(3), "the same slope keeps its places")

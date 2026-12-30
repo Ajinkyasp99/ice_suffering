@@ -1,7 +1,7 @@
 class_name SnowSpray
 extends MultiMeshInstance3D
 ## Fine ice powder thrown off both sides of the ride, by the sticks, by turns and by landings. A fixed pool of soft
-## grains that is reused.
+## grains that is reused. Each grain is written once, and the shader lets it fly.
 
 const COUNT: int = 640
 ## Grains each second from a hand that drags on the ice.
@@ -11,37 +11,23 @@ const EDGES: Dictionary[StringName, float] = {&"sled": 0.66, &"skis": 0.40, &"bo
 
 @export var run: SlopeRun
 
-var _place: PackedVector3Array = []
-var _speed: PackedVector3Array = []
-var _life: PackedFloat32Array = []
-var _whole: PackedFloat32Array = []
-var _size: PackedFloat32Array = []
-var _alpha: PackedFloat32Array = []
-## Downward pull, and how much of the rider's speed carries the grain back.
-var _weight: PackedFloat32Array = []
-var _carry: PackedFloat32Array = []
-var _tint: PackedColorArray = []
+var _material: ShaderMaterial
 var _hand_owed: float = 0.0
 var _next: int = 0
 var _owed: float = 0.0
-var _last_distance: float = 0.0
+## Seconds and metres until the last picture.
+var _clock: float = 0.0
+var _travelled: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	multimesh.instance_count = COUNT
-	MoodLight.add((multimesh.mesh as QuadMesh).material as ShaderMaterial)
-	_place.resize(COUNT)
-	_speed.resize(COUNT)
-	_life.resize(COUNT)
-	_whole.resize(COUNT)
-	_size.resize(COUNT)
-	_alpha.resize(COUNT)
-	_weight.resize(COUNT)
-	_carry.resize(COUNT)
-	_tint.resize(COUNT)
+	multimesh.custom_aabb = custom_aabb
+	_material = (multimesh.mesh as QuadMesh).material as ShaderMaterial
+	MoodLight.add(_material)
 	for i: int in COUNT:
-		_hide(i)
+		multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
 	run.rider.landed.connect(func(impact: float, seconds: float) -> void:
 		if seconds > 0.25:
 			for i: int in clampi(int(impact * 14.0), 40, 180):
@@ -57,8 +43,6 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	var moved: float = run.view_distance - _last_distance
-	_last_distance = run.view_distance
 	var rider: SlopeRider = run.rider
 	if rider.grounded and run.state == SlopeRun.State.RIDING and not get_tree().paused:
 		var turn: float = absf(rider.side_velocity) / run.tuning.side_speed
@@ -91,20 +75,10 @@ func _process(delta: float) -> void:
 		while _owed >= 1.0:
 			_owed -= 1.0
 			_throw(signf(_rng.randf() - 0.5), 0.35, Vector3(run.view_x, run.view_y + 0.2, 0.9))
-	for i: int in COUNT:
-		if _life[i] <= 0.0:
-			continue
-		_life[i] -= delta
-		if _life[i] <= 0.0:
-			_hide(i)
-			continue
-		_speed[i].y -= _weight[i] * delta
-		_place[i] += _speed[i] * delta
-		# The powder keeps some of the rider's speed, so it falls behind gently.
-		_place[i].z += moved * _carry[i]
-		var part: float = _life[i] / _whole[i]
-		multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * _size[i] * (1.8 - 0.8 * part)), _place[i]))
-		multimesh.set_instance_color(i, Color(_tint[i], _alpha[i] * part))
+	_clock += delta
+	_travelled = run.view_distance
+	_material.set_shader_parameter("clock", _clock)
+	_material.set_shader_parameter("travelled", _travelled)
 
 
 ## A burst to one side, for landings, crashes and the jetpack.
@@ -116,13 +90,8 @@ func _throw(side: float, power: float, place: Vector3 = Vector3(run.view_x, run.
 ## Two soft puffs from the mouth. They rise and stream back past both sides of the head, where the camera sees them.
 func _breathe(mouth: Vector3) -> void:
 	for side: float in [-1.0, 1.0]:
-		var i: int = _next
-		_grain(mouth + Vector3(side * 0.18, 0.0, 0.0), Vector3(side * _rng.randf_range(0.8, 1.4), _rng.randf_range(0.5, 1.0), _rng.randf_range(2.0, 3.0)), _rng.randf_range(0.7, 0.9))
-		_size[i] = _rng.randf_range(0.34, 0.44)
-		_alpha[i] = 0.85
-		_weight[i] = -0.4
-		_carry[i] = 0.03
-		_tint[i] = Color(0.88, 0.92, 0.98)
+		var speed: Vector3 = Vector3(side * _rng.randf_range(0.8, 1.4), _rng.randf_range(0.5, 1.0), _rng.randf_range(2.0, 3.0))
+		_put(mouth + Vector3(side * 0.18, 0.0, 0.0), speed, _rng.randf_range(0.7, 0.9), _rng.randf_range(0.34, 0.44), -0.4, 0.03, Color(0.88, 0.92, 0.98, 0.85))
 
 
 ## Powder flies up into the camera.
@@ -133,26 +102,19 @@ func _hit_camera() -> void:
 	var spot: Vector3 = Vector3(run.view_x, run.view_y + 0.2, 0.0)
 	var toward: Vector3 = (camera.global_position - spot).normalized()
 	for n: int in 70:
-		var i: int = _next
-		_grain(spot, toward * _rng.randf_range(8.0, 15.0) + Vector3(_rng.randf_range(-2.5, 2.5), _rng.randf_range(0.0, 3.0), _rng.randf_range(-2.0, 2.0)), _rng.randf_range(0.25, 0.5))
-		_carry[i] = 0.0
+		_grain(spot, toward * _rng.randf_range(8.0, 15.0) + Vector3(_rng.randf_range(-2.5, 2.5), _rng.randf_range(0.0, 3.0), _rng.randf_range(-2.0, 2.0)), _rng.randf_range(0.25, 0.5), 0.0)
 
 
 ## Most grains are small bright sparks of ice, some are large faint mist.
-func _grain(place: Vector3, speed: Vector3, seconds: float) -> void:
-	var i: int = _next
+func _grain(place: Vector3, speed: Vector3, seconds: float, carry: float = 0.3) -> void:
+	if _rng.randf() < 0.35:
+		_put(place, speed, seconds, _rng.randf_range(0.6, 1.2), 7.0, carry, Color(1.0, 1.0, 1.0, 0.5))
+	else:
+		_put(place, speed, seconds, _rng.randf_range(0.11, 0.25), 7.0, carry, Color.WHITE)
+
+
+## "weight" pulls it down, and "carry" is how much of the rider's speed carries it back.
+func _put(place: Vector3, speed: Vector3, seconds: float, size: float, weight: float, carry: float, colour: Color) -> void:
+	multimesh.set_instance_transform(_next, Transform3D(speed, Vector3(_clock, seconds, size), Vector3(weight, carry, _travelled), place))
+	multimesh.set_instance_color(_next, colour)
 	_next = (_next + 1) % COUNT
-	var mist: bool = _rng.randf() < 0.35
-	_place[i] = place
-	_speed[i] = speed
-	_life[i] = seconds
-	_whole[i] = seconds
-	_size[i] = _rng.randf_range(0.6, 1.2) if mist else _rng.randf_range(0.11, 0.25)
-	_alpha[i] = 0.5 if mist else 1.0
-	_weight[i] = 7.0
-	_carry[i] = 0.3
-	_tint[i] = Color.WHITE
-
-
-func _hide(i: int) -> void:
-	multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))

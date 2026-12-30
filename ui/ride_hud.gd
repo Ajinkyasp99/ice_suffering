@@ -43,6 +43,7 @@ var _note_left: float = 0.0
 var _loud_left: float = 0.0
 var _coin_bounce: float = 0.0
 var _brake_taught: bool = false
+var _numbers: Dictionary[Label, int] = {}
 var _flip_taught: bool = false
 
 
@@ -214,19 +215,25 @@ func _connect() -> void:
 
 func _process(delta: float) -> void:
 	_shown_speed = lerpf(_shown_speed, run.rider.forward_speed, 1.0 - exp(-8.0 * delta))
-	_distance.text = "%s m" % UiKit.number(int(run.view_distance))
-	_speed.text = "%d km/h" % roundi(_shown_speed * 3.6)
-	_coins.text = str(run.coins.taken)
-	_coin_bounce = move_toward(_coin_bounce, 0.0, delta / 0.2)
-	_coins.pivot_offset = _coins.size * 0.5
-	_coins.scale = Vector2.ONE * (1.0 + 0.35 * _coin_bounce)
+	if _is_new(_distance, int(run.view_distance)):
+		_distance.text = "%s m" % UiKit.number(int(run.view_distance))
+	if _is_new(_speed, roundi(_shown_speed * 3.6)):
+		_speed.text = "%d km/h" % roundi(_shown_speed * 3.6)
+	if _is_new(_coins, run.coins.taken):
+		_coins.text = str(run.coins.taken)
+	if _coin_bounce > 0.0:
+		_coin_bounce = move_toward(_coin_bounce, 0.0, delta / 0.2)
+		_coins.pivot_offset = _coins.size * 0.5
+		_coins.scale = Vector2.ONE * (1.0 + 0.35 * _coin_bounce)
 	_show_meter()
 	var to_best: float = run.best - run.view_distance
 	_best_tag.visible = run.best > 60 and to_best > 0.0 and to_best < BEST_NEAR
-	_best_text.text = "Best in %d m" % (ceili(to_best / 10.0) * 10)
+	if _best_tag.visible and _is_new(_best_text, ceili(to_best / 10.0)):
+		_best_text.text = "Best in %d m" % (ceili(to_best / 10.0) * 10)
 	_show_ghost(delta)
 	_magnet.visible = run.powers.magnet_left > 0.0
-	_magnet_text.text = "Magnet %d s" % ceili(run.powers.magnet_left)
+	if _magnet.visible and _is_new(_magnet_text, ceili(run.powers.magnet_left)):
+		_magnet_text.text = "Magnet %d s" % ceili(run.powers.magnet_left)
 	_shield.visible = run.powers.shield
 	# A small message waits until a big one is gone.
 	if _loud_left <= 0.0:
@@ -240,6 +247,15 @@ func _process(delta: float) -> void:
 	_glow.size = get_viewport_rect().size
 	if _debug.visible:
 		_debug.text = "%d fps  %d%%" % [Engine.get_frames_per_second(), roundi(get_viewport().scaling_3d_scale * 100.0)]
+
+
+## True when a label has to show another number than before. Building texts in every picture costs more than all the
+## rest here.
+func _is_new(label: Label, number: int) -> bool:
+	if _numbers.get(label, -1) == number:
+		return false
+	_numbers[label] = number
+	return true
 
 
 ## How far the ghost is away. It has no tag any more when its ride is over.

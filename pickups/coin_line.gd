@@ -58,7 +58,10 @@ func step(rider: SlopeRider) -> int:
 	var to: float = rider.distance + (JET_AHEAD if flying else MAGNET_AHEAD if magnet else AHEAD)
 	for slot: int in COUNT + SKY:
 		var spot: Vector4 = spots[slot]
-		if spot.w > 0.0 and spot.z > _last_distance and spot.z <= to and absf(spot.x - rider.x) < reach_x and spot.y - 1.0 - rider.y < reach_up and rider.y - spot.y + 1.0 < reach_down:
+		# Most coins are still far ahead.
+		if spot.z > to or spot.z <= _last_distance:
+			continue
+		if spot.w > 0.0 and absf(spot.x - rider.x) < reach_x and spot.y - 1.0 - rider.y < reach_up and rider.y - spot.y + 1.0 < reach_down:
 			spots[slot].w = 0.0
 			taken += worth
 			collected.emit(slot)

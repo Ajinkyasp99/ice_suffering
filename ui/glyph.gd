@@ -30,11 +30,6 @@ func _init(title: StringName, size_: float, colour: Color = UiKit.INK) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func show_as(title: StringName) -> void:
-	_name = title
-	queue_redraw()
-
-
 func _draw() -> void:
 	var unit: float = minf(size.x, size.y) / 24.0
 	var from: Vector2 = (size - Vector2.ONE * 24.0 * unit) * 0.5

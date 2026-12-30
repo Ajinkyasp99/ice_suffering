@@ -3,16 +3,12 @@ extends Node3D
 ## One visit to the slope: home, ride, finish. Steps the rules at a fixed rate and exposes
 ## smoothed values for drawing. The snow scrolls past the rider, so nothing moves far from the origin.
 
-## The valley changes into a gorge, a forest and so on.
-signal stretch_entered(kind: StringName)
 signal state_changed
 signal boosted
 signal finished(summary: Dictionary)
 signal snow_burst(place: Vector3)
 ## A new sign has come into range.
 signal board_ahead(board: TrailSigns.Board)
-## The rider is just in front of a sign.
-signal sign_reached(kind: StringName)
 ## Took off from the lip of a ramp.
 signal ramp_jumped
 signal hopped
@@ -28,8 +24,6 @@ signal big_landing
 signal close_call(count: int)
 ## Went past the best distance for the first time.
 signal best_beaten
-## A goal was reached in the middle of a run. It is paid at the end.
-signal goal_reached(goal: Goals.Goal)
 
 enum State { HOME, RIDING, DONE }
 
@@ -99,8 +93,6 @@ var _stretch: StringName = &""
 var _signs_to: float = 0.0
 var _trace_wait: float = 0.0
 var _best_beaten: bool = false
-var _goals_seen: Array[Goals.Goal] = []
-var _goal_wait: float = 0.0
 ## The northern lights grow when the rider looks at them.
 var _aurora: SoftValue = SoftValue.new()
 
@@ -261,7 +253,6 @@ func _physics_process(delta: float) -> void:
 		if not _best_beaten and best > 60 and rider.distance > best:
 			_best_beaten = true
 			best_beaten.emit()
-		_watch_goals(delta)
 		if jets.step(rider):
 			rider.start_jet()
 			coins.fill_sky(rider.distance, maxf(rider.forward_speed, tuning.jet_speed), tuning.jet_seconds)
@@ -271,7 +262,6 @@ func _physics_process(delta: float) -> void:
 		if stretch != _stretch:
 			_stretch = stretch
 			if not stretch.is_empty():
-				stretch_entered.emit(stretch)
 				Trace.write("%s at %.0f m" % [stretch, rider.distance])
 		_trace_state(delta)
 
@@ -334,18 +324,6 @@ func stats() -> Dictionary:
 	}
 
 
-func _watch_goals(delta: float) -> void:
-	_goal_wait -= delta
-	if _goal_wait > 0.0:
-		return
-	_goal_wait = 0.25
-	var now: Dictionary = stats()
-	for goal: Goals.Goal in Profile.shared().goals.active:
-		if not goal in _goals_seen and goal.with_run(now) >= goal.target():
-			_goals_seen.append(goal)
-			goal_reached.emit(goal)
-
-
 ## The light on the whole slope.
 func _show_mood(distance: float) -> void:
 	mood = SkyMood.at(distance)
@@ -361,7 +339,7 @@ func _find_signs() -> void:
 		_signs_to += 200.0
 
 
-## Announces each sign just before the rider gets there.
+## Takes each sign off the list just before the rider gets there.
 func _pass_signs() -> void:
 	_find_signs()
 	if boards.is_empty() or rider.distance < boards[0].distance - 26.0:
@@ -369,7 +347,6 @@ func _pass_signs() -> void:
 	var board: TrailSigns.Board = boards.pop_front()
 	if rider.jet_left > 0.0:
 		return
-	sign_reached.emit(board.kind)
 	Trace.write("sign %s at %.0f m" % [board.kind, board.distance])
 
 

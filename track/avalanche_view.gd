@@ -22,17 +22,21 @@ const FLANK: float = 88.0
 ## The sides are level with FLANK this many metres from the middle. A tall screen shows less, so there it is closer.
 const REACH: float = 35.0
 const REACH_TALL: float = 22.0
-## Snow that is level with the rider or ahead stays this far from the rider's line, plus its own size.
+## The sides never run further ahead of the rider than this.
+const MOST_AHEAD: float = 68.0
+## Snow that is level with the rider or ahead stays this far from the rider's line, and further ahead from the ice, plus
+## its own size.
 const CLEAR: float = 7.5
 ## The sides fall back when rock walls are this many metres ahead.
 const SEE_WALLS: float = 150.0
 ## The rock faces of tools/godot/bake_gorge.gd begin this far outside of the valley, and no puff is bigger between them.
 const ROCK: float = 4.8
 const BIGGEST: float = 9.0
-## The ground is measured in steps of this many metres, from the first one behind the rider.
+const SETTLED: float = 0.06
+## The ground is measured every so many metres along the slope, from behind the rider to ahead.
 const GROUND_STEP: float = 7.0
 const GROUND_FROM: float = 175.0
-const GROUND_COUNT: int = 40
+const GROUND_COUNT: int = 42
 
 const SHADER: Shader = preload("res://vfx/shaders/cloud.gdshader")
 const PICTURE: Texture2D = preload("res://vfx/puffs.png")
@@ -47,14 +51,23 @@ var _reach: float = REACH
 ## 1 while the way ahead of the rider is kept clear, 0 when the snow rolls over a fallen rider.
 var _lane: float = 1.0
 var _clock: float = 0.0
+## How fast the snow boils. It settles when it has come to rest.
+var _churn: float = 1.0
 var _material: ShaderMaterial = ShaderMaterial.new()
 var _lumps: MultiMesh = MultiMesh.new()
 var _lump_node: MultiMeshInstance3D = MultiMeshInstance3D.new()
 ## Random numbers from 0 to 1 that are drawn once.
 var _dice: PackedFloat32Array = []
+## For each puff: how often it starts again in a second, and where in that it began.
+var _often: PackedFloat64Array = []
+var _began: PackedFloat64Array = []
 var _ground: PackedFloat32Array = []
 ## The middle and half the width of the valley, and its rock walls, at the same places.
 var _valley: PackedVector3Array = []
+## The number of the first measured place. All of them stay where they are, so only new ones have to be measured.
+var _first_place: int = -1000000
+## Metres from the rider back to that place.
+var _back: float = GROUND_FROM
 ## Eight numbers for each puff that is in the picture: x, y, z, size, and its look.
 var _puffs: PackedFloat32Array = []
 var _buffer: PackedFloat32Array = []
@@ -66,6 +79,10 @@ func _ready() -> void:
 	rng.seed = 21
 	for i: int in 4096:
 		_dice.append(rng.randf())
+	for i: int in PUFFS:
+		var own: float = _roll(i, 0, 5)
+		_often.append(1.0 / (lerpf(1.7, 2.9, own) if i < NOSE else lerpf(5.0, 8.0, own) if i < NOSE + BODY else lerpf(1.1, 1.9, own)))
+		_began.append(_roll(i, 0, 6))
 	_ground.resize(GROUND_COUNT)
 	_valley.resize(GROUND_COUNT)
 	_puffs.resize(PUFFS * 8)
@@ -97,6 +114,7 @@ func _ready() -> void:
 		_power = 0.0
 		_flank = 0.0
 		_lane = 1.0
+		_churn = 1.0
 		_middle = run.view_x)
 
 
@@ -129,7 +147,8 @@ func _process(delta: float) -> void:
 		_first_frames -= 1
 		visible = _first_frames > 0
 		return
-	_clock += delta
+	_churn = move_toward(_churn, SETTLED if run.buried else 1.0, delta / 2.2)
+	_clock += delta * _churn
 	_follow(delta)
 	if _power <= 0.0:
 		visible = false
@@ -174,15 +193,31 @@ func _walls_near() -> float:
 
 ## The height of the snow in the middle of the slope, from behind the rider to ahead.
 func _measure_ground() -> void:
-	for i: int in GROUND_COUNT:
-		var at: float = run.view_distance - GROUND_FROM + i * GROUND_STEP
+	var first: int = floori((run.view_distance - GROUND_FROM) / GROUND_STEP)
+	_back = run.view_distance - first * GROUND_STEP
+	var moved: int = first - _first_place
+	if moved == 0:
+		return
+	_first_place = first
+	var kept: int = GROUND_COUNT - moved if moved > 0 and moved < GROUND_COUNT else 0
+	for i: int in kept:
+		_valley[i] = _valley[i + moved]
+		_ground[i] = _ground[i + moved]
+	for i: int in range(kept, GROUND_COUNT):
+		var at: float = (first + i) * GROUND_STEP
 		_valley[i] = Vector3(run.terrain.path_x(at), Route.width(at), Route.wall(at))
 		_ground[i] = run.terrain.height(_valley[i].x, at)
 
 
 func _valley_at(z: float) -> Vector3:
-	var at: float = clampf((GROUND_FROM - z) / GROUND_STEP, 0.0, GROUND_COUNT - 1.001)
-	return _valley[int(at)].lerp(_valley[int(at) + 1], at - int(at))
+	var at: float = clampf((_back - z) / GROUND_STEP, 0.0, GROUND_COUNT - 1.001)
+	var i: int = int(at)
+	return _valley[i].lerp(_valley[i + 1], at - i)
+
+
+## The line that must stay in sight: the rider's own, and further ahead the ice.
+func _line_at(z: float, ice: float) -> float:
+	return lerpf(run.view_x, ice, smoothstep(0.0, 45.0, -z))
 
 
 ## Between rock walls, brings something of this size to a place between them. "off" and the result are metres from the
@@ -192,18 +227,18 @@ static func squeeze(off: float, size: float, width: float, tight: float) -> floa
 	return lerpf(off, clampf(off * room / HALF_WIDTH, -room, room), tight)
 
 
-func _ground_at(x: float, z: float) -> float:
-	var at: float = clampf((GROUND_FROM - z) / GROUND_STEP, 0.0, GROUND_COUNT - 1.001)
+## "valley" is what _valley_at() says for the same z.
+func _ground_at(x: float, z: float, valley: Vector3) -> float:
+	var at: float = clampf((_back - z) / GROUND_STEP, 0.0, GROUND_COUNT - 1.001)
 	var i: int = int(at)
-	var valley: Vector3 = _valley_at(z)
-	var outside: float = maxf(0.0, absf(x - valley.x) - valley.y)
+	var outside: float = absf(x - valley.x) - valley.y
 	return lerpf(_ground[i], _ground[i + 1], at - i) + (SlopeTerrain.bank(outside, 0.0, valley.z) if outside > 0.0 else 0.0)
 
 
 ## How far behind the rider the nose of the snow is here.
 func _edge(x: float) -> float:
 	var side: float = minf(absf(x - _middle) / _reach, 1.3)
-	return _shown - _flank * side * sqrt(side) + 2.6 * sin(x * 0.19 + _clock * 0.7) + 1.7 * sin(x * 0.43 - _clock * 1.1)
+	return maxf(_shown - _flank * side * sqrt(side), minf(_shown, -MOST_AHEAD)) + 2.6 * sin(x * 0.19 + _clock * 0.7) + 1.7 * sin(x * 0.43 - _clock * 1.1)
 
 
 func _roll(i: int, turn: int, salt: int) -> float:
@@ -217,15 +252,15 @@ func _place_puffs(eye: Vector3, ahead: Vector3) -> void:
 	var keys: PackedInt64Array = []
 	for i: int in PUFFS:
 		var kind: int = 0 if i < NOSE else 1 if i < NOSE + BODY else 2
-		var own: float = _roll(i, 0, 5)
-		var life: float = lerpf(1.7, 2.9, own) if kind == 0 else lerpf(5.0, 8.0, own) if kind == 1 else lerpf(1.1, 1.9, own)
-		var age: float = _clock / life + _roll(i, 0, 6)
+		var age: float = _clock * _often[i] + _began[i]
 		var turn: int = int(age)
 		var part: float = age - turn
-		var a: float = _roll(i, turn, 1)
-		var b: float = _roll(i, turn, 2)
-		var c: float = _roll(i, turn, 3)
-		var d: float = _roll(i, turn, 4)
+		# The same numbers as from _roll().
+		var dice: int = i * 7 + turn * 131
+		var a: float = _dice[(dice + 1031) & 4095]
+		var b: float = _dice[(dice + 2062) & 4095]
+		var c: float = _dice[(dice + 3093) & 4095]
+		var d: float = _dice[(dice + 4124) & 4095]
 		var x: float = _middle + (fmod(i * 0.618034 + a * 0.06, 1.0) * 2.0 - 1.0) * HALF_WIDTH
 		var z: float = _edge(x)
 		var size: float
@@ -243,11 +278,13 @@ func _place_puffs(eye: Vector3, ahead: Vector3) -> void:
 		else:
 			z -= 13.0 * part * (0.5 + c)
 			size = lerpf(1.6, 5.2, part) * (0.7 + 0.6 * d)
+		# Most of it is behind the camera while riding. Asked once before the hard work, with room to be brought sideways.
+		if (z - eye.z) * ahead.z + absf(ahead.x) * (absf(x - eye.x) + HALF_WIDTH) < -size - 4.0:
+			continue
 		var valley: Vector3 = _valley_at(z)
 		var tight: float = smoothstep(0.0, 0.3, valley.z)
 		size = lerpf(size, minf(size, BIGGEST), tight)
 		x = valley.x + squeeze(x - valley.x, size, valley.y, tight)
-		# Most of it is behind the camera while riding.
 		if (x - eye.x) * ahead.x + (z - eye.z) * ahead.z < -size - 4.0:
 			continue
 		if kind == 2:
@@ -266,13 +303,14 @@ func _place_puffs(eye: Vector3, ahead: Vector3) -> void:
 			else:
 				lift = (10.0 + 36.0 * b * (0.4 + 0.6 * part)) * crest
 				show = 0.96 * smoothstep(0.0, 0.2, part) * (1.0 - smoothstep(0.7, 1.0, part))
-		var off: float = x - run.view_x
-		var least: float = (CLEAR + size) * smoothstep(13.0, 5.0, z) * _lane
-		if absf(off) < least:
-			x = lerpf(run.view_x + (-least if off < 0.0 else least), x, tight)
+		var line: float = _line_at(z, valley.x)
+		var beside: float = smoothstep(18.0, 6.0, z) * _lane
+		var least: float = (CLEAR + size) * beside
+		if absf(x - line) < least:
+			x = lerpf(line + (-least if x < line else least), x, tight)
 			# Between rock walls it cannot make way to the side.
-			show *= 1.0 - tight * _lane * smoothstep(13.0, 5.0, z)
-		var y: float = _ground_at(x, z) + lift + size * 0.22
+			show *= 1.0 - tight * beside
+		var y: float = _ground_at(x, z, valley) + lift + size * 0.22
 		var n: int = i * 8
 		_puffs[n] = x
 		_puffs[n + 1] = y
@@ -316,9 +354,9 @@ func _place_lumps() -> void:
 		var valley: Vector3 = _valley_at(z)
 		x = valley.x + squeeze(x - valley.x, size, valley.y, smoothstep(0.0, 0.3, valley.z))
 		# Nothing that looks like something to steer around.
-		if z < 10.0 and absf(x - run.view_x) < CLEAR:
+		if z < 10.0 and absf(x - _line_at(z, valley.x)) < CLEAR:
 			size = 0.0
 		var high: float = lerpf(0.4, 2.6, _roll(i, turn, 2) * _roll(i, turn, 2))
-		var place: Vector3 = Vector3(x, _ground_at(x, z) + 4.0 * high * part * (1.0 - part) + size * 0.4, z)
+		var place: Vector3 = Vector3(x, _ground_at(x, z, valley) + 4.0 * high * part * (1.0 - part) + size * 0.4, z)
 		var spin: Basis = Basis.from_euler(Vector3(-_clock * (3.0 + 5.0 * _roll(i, 0, 1)), i, _clock * 2.0 * (_roll(i, 0, 2) - 0.5)))
 		_lumps.set_instance_transform(i, Transform3D(spin.scaled(Vector3.ONE * maxf(size, 0.001)), place))

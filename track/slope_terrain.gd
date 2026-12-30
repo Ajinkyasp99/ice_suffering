@@ -18,8 +18,12 @@ const KICKER_CELL: float = 290.0
 const KICKER_LENGTH: float = 26.0
 const KICKER_HALF_WIDTH: float = 5.5
 
-var _offsets: Array[float] = []
 var slope_seed: int
+
+var _offsets: PackedFloat64Array = []
+## The last ramp that was asked for. Most questions in a row are about the same one.
+var _jump_cell: int = 0
+var _jump: Vector3 = Vector3.ZERO
 
 
 func _init(seed_value: int) -> void:
@@ -43,14 +47,25 @@ func phases(distance: float) -> PackedFloat32Array:
 	return result
 
 
+## Asked for hundreds of times in each picture, so the waves are written out here instead of calling the functions below.
 func height(x: float, distance: float) -> float:
-	var strength: float = 0.72 + 0.28 * sin(_phase(2, distance))
-	var result: float = strength * (6.4 * sin(_phase(0, distance)) + 3.6 * sin(_phase(1, distance)))
-	result += mountain(distance)
-	result += 0.7 * sin(x * 0.11 + _phase(3, distance))
-	result += edge(x, distance)
-	result -= 0.7 * ice(x, distance)
-	return result + _kicker_height(x, distance)
+	var wave: float = sin(RATES[2] * distance + _offsets[2])
+	var climb: float = RATES[7] * distance + _offsets[7]
+	var result: float = (0.72 + 0.28 * wave) * (6.4 * sin(RATES[0] * distance + _offsets[0]) + 3.6 * sin(RATES[1] * distance + _offsets[1]))
+	result += MOUNTAIN * sin(climb - MOUNTAIN_LEAN * sin(climb))
+	result += 0.7 * sin(x * 0.11 + RATES[3] * distance + _offsets[3])
+	var off: float = absf(x - 11.0 * sin(RATES[4] * distance + _offsets[4]) - 5.5 * sin(RATES[5] * distance + _offsets[5]))
+	if off < 8.6:
+		result -= 0.7 * smoothstep(-0.62, -0.2, sin(RATES[6] * distance + _offsets[6])) * (1.0 - smoothstep(5.8, 8.6, off))
+	elif off > Route.NARROW:
+		var outside: float = off - Route.width(distance)
+		if outside > 0.0:
+			result += bank(outside, wave, Route.wall(distance))
+	# A ramp starts at least 60 m into its cell and ends in the same one.
+	var into: float = fposmod(distance, KICKER_CELL)
+	if into > 60.0 and into < 210.0:
+		result += _kicker_height(x, distance)
+	return result
 
 
 ## The mountains to both sides. The valley winds with the ice. A bank goes up to a terrace, where people and animals
@@ -108,7 +123,7 @@ func slope_side(x: float, distance: float) -> float:
 
 ## Centre of the blue ice ribbon, which marks the fast line.
 func path_x(distance: float) -> float:
-	return 11.0 * sin(_phase(4, distance)) + 5.5 * sin(_phase(5, distance))
+	return 11.0 * sin(RATES[4] * distance + _offsets[4]) + 5.5 * sin(RATES[5] * distance + _offsets[5])
 
 
 ## 0 on snow, 1 on ice.
@@ -121,8 +136,11 @@ func ice(x: float, distance: float) -> float:
 func kicker(cell: int) -> Vector3:
 	if cell < 1:
 		return Vector3.ZERO
-	var start: float = cell * KICKER_CELL + 60.0 + 120.0 * roll(cell, 1)
-	return Vector3(start, path_x(start + KICKER_LENGTH), 3.4 + 2.2 * roll(cell, 2))
+	if cell != _jump_cell:
+		var start: float = cell * KICKER_CELL + 60.0 + 120.0 * roll(cell, 1)
+		_jump = Vector3(start, path_x(start + KICKER_LENGTH), 3.4 + 2.2 * roll(cell, 2))
+		_jump_cell = cell
+	return _jump
 
 
 ## A repeatable random number from 0 to 1 for any index.

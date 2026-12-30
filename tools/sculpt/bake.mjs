@@ -471,6 +471,5 @@ function rock(seed, balls, cell) { // natural stone with snow lying on it
   return s.carve(cell, (at, n, c) => { const k = noise3(at[0] * 1.7 + seed, at[1] * 6, at[2] * 1.7), w = n[1] + (k - 0.5) * 0.35; const g = mixc(mixc(b, a, Math.min(1, k * 1.25)), hex('#a98f86'), 0.35 * noise3(at[0], at[1] * 0.8, at[2] + 9)), u = Math.min(1, Math.max(0, (w - 0.52) / 0.16)); return [...mixc(g, [0.95, 0.985, 1], u * u * (3 - 2 * u)), 0]; });
 }
 make('ledge', () => rock(1.0, [[[0, -0.9, 0], [4.6, 2.3, 2.6]], [[-3.4, -1.7, 1.0], [2.4, 2.0, 2.3]], [[3.6, -1.9, 0.4], [2.2, 1.9, 2.4]], [[0.6, -2.0, 2.3], [3.0, 1.9, 1.5]]], 0.17));
-make('stone', () => rock(4.2, [[[0, 0.1, 0], [1.1, 0.9, 0.95]], [[0.9, -0.2, 0.5], [0.8, 0.7, 0.8]]], 0.13));
 
 if (!only) console.log(names.join('\n'));

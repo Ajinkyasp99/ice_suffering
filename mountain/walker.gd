@@ -46,8 +46,12 @@ func _bend_leg(which: int, leg: Leg, hip: Vector2, foot: Vector2, shin: float, t
 	var first: float = way.angle() + leg.bend * open
 	var knee: Vector2 = hip + Vector2.from_angle(first) * leg.long[0]
 	var second: float = (hip + Vector2.from_angle(way.angle()) * far - knee).angle()
-	var turns: Array[float] = [first - leg.angle[0], second - leg.angle[1], shin - leg.angle[2], toe]
-	for i: int in 4:
-		var turn: float = wrapf(turns[i], -PI, PI)
-		_legs[which * 4 + i].rotation.x = turn - before
-		before = turn
+	# These bones turn around x only.
+	var at: int = which * 4
+	var turn: float = wrapf(first - leg.angle[0], -PI, PI)
+	_legs[at].rotation = Vector3(turn - before, 0.0, 0.0)
+	var next: float = wrapf(second - leg.angle[1], -PI, PI)
+	_legs[at + 1].rotation = Vector3(next - turn, 0.0, 0.0)
+	turn = wrapf(shin - leg.angle[2], -PI, PI)
+	_legs[at + 2].rotation = Vector3(turn - next, 0.0, 0.0)
+	_legs[at + 3].rotation = Vector3(wrapf(toe, -PI, PI) - turn, 0.0, 0.0)

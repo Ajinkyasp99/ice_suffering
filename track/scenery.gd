@@ -5,8 +5,9 @@ extends Node3D
 
 ## Far enough for the look back at an avalanche.
 const BEHIND: float = 62.0
-## Item positions are stored relative to an anchor, which moves before numbers get large.
-const REANCHOR: float = 600.0
+## Item positions are stored relative to an anchor, which moves before numbers get large. That writes every item again
+## in one picture, so it is rare.
+const REANCHOR: float = 4000.0
 const ARCH_SALT: int = 80
 const ARCH_SPACING: float = 940.0
 ## Trees up to this far ahead have all their branches. Those further away are a light copy.
@@ -265,7 +266,7 @@ func _many(mesh: ArrayMesh, count: int, material: ShaderMaterial) -> MultiMeshIn
 	node.multimesh = multimesh
 	node.material_override = material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.custom_aabb = AABB(Vector3(-200, -120, -1400), Vector3(400, 340, 1500))
+	node.custom_aabb = AABB(Vector3(-200, -120, -800.0 - REANCHOR), Vector3(400, 340, 900.0 + REANCHOR))
 	add_child(node)
 	return node
 

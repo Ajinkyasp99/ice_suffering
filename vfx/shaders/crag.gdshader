@@ -4,7 +4,7 @@ render_mode unshaded;
 // The large rocks on the mountains, track/crag_*.res from tools/godot/bake_crags.gd. The same stone as the walls of the
 // gorge in cliff.gdshader.
 
-uniform sampler2D noise_map : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D noise_map : repeat_enable, filter_linear_mipmap;
 
 varying vec3 at; // metres on the rock, another part of the pattern for each
 varying vec3 own_normal;
@@ -22,20 +22,22 @@ void vertex() {
 	haze = haze_at(length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz));
 }
 
-// The picture lies on the sides of the rock. The side that looks to the valley and the two others melt at the corners.
-float painted(vec2 scale, float side) {
-	return mix(texture(noise_map, at.zy * scale).r, texture(noise_map, at.xy * scale + 0.37).r, side);
-}
-
 void fragment() {
 	vec3 n = normalize(world_normal);
-	float side = smoothstep(0.35, 0.65, abs(own_normal.z) / (abs(own_normal.x) + abs(own_normal.z) + 0.001));
-	float broad = painted(vec2(0.012, 0.020), side);
-	float grain = painted(vec2(0.055, 0.085), side);
-	float fine = painted(vec2(0.19, 0.24), side);
+	// The picture lies on the side that the rock turns to here. Only one side is read, because large rocks fill much of the
+	// picture. The steps to the next pixel are worked out before the choice, or a line would show where the sides meet.
+	bool along = abs(own_normal.x) > abs(own_normal.z);
+	vec3 step_x = dFdx(at);
+	vec3 step_y = dFdy(at);
+	vec2 face = along ? at.zy : at.xy + 31.0;
+	vec2 across = along ? step_x.zy : step_x.xy;
+	vec2 down = along ? step_y.zy : step_y.xy;
+	float broad = textureGrad(noise_map, face * vec2(0.012, 0.020), across * vec2(0.012, 0.020), down * vec2(0.012, 0.020)).r;
+	float grain = textureGrad(noise_map, face * vec2(0.055, 0.085), across * vec2(0.055, 0.085), down * vec2(0.055, 0.085)).r;
+	float fine = textureGrad(noise_map, face * vec2(0.19, 0.24), across * vec2(0.19, 0.24), down * vec2(0.19, 0.24)).r;
 	// Thin layers, a little bent, and cracks that run down.
 	float bed = texture(noise_map, vec2((at.x + at.z) * 0.006, at.y * 0.11 + broad * 0.25)).r;
-	float crack = 1.0 - smoothstep(0.0, 0.09, abs(painted(vec2(0.085, 0.009), side) - 0.5));
+	float crack = 1.0 - smoothstep(0.0, 0.09, abs(textureGrad(noise_map, face * vec2(0.085, 0.009), across * vec2(0.085, 0.009), down * vec2(0.085, 0.009)).r - 0.5));
 	float light = half_light(normalize(n + (vec3(grain, fine, broad) - 0.5) * vec3(0.9, 0.8, 0.9)));
 
 	vec3 stone = mix(vec3(0.33, 0.35, 0.40), vec3(0.62, 0.60, 0.59), smoothstep(0.28, 0.72, bed * 0.55 + grain * 0.45));

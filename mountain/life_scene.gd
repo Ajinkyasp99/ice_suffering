@@ -101,6 +101,8 @@ var _spots: Dictionary[Spectator, Vector2] = {}
 var _roofs: Array[Prop] = []
 var _fire: Prop
 var _frame: int = 0
+## How many things have been set down at the new place, see place_more().
+var _placed: int = 0
 ## All rocks have the same shape.
 static var _solid: TriangleMesh
 static var _feet: PackedVector3Array
@@ -246,32 +248,65 @@ func ground_at(x: float, d: float, rock: Rock) -> float:
 
 
 func place(terrain_: SlopeTerrain, distance_: float, side_: float) -> void:
+	move_to(terrain_, distance_, side_)
+	while not is_placed():
+		place_more()
+
+
+## Begins to move on. Setting everything down takes too long for one picture, so call place_more() in the next ones,
+## until is_placed().
+func move_to(terrain_: SlopeTerrain, distance_: float, side_: float) -> void:
 	terrain = terrain_
 	distance = distance_
 	side = side_
 	position = Vector3(terrain.path_x(distance), 0.0, 0.0)
 	scale = Vector3(side, 1.0, 1.0)
-	for rock: Rock in _rocks:
-		_seat(rock)
-	for line: Line in _lines:
-		for i: int in line.heights.size():
-			var at: Vector2 = line.from.lerp(line.to, i / (line.heights.size() - 1.0))
-			line.heights[i] = _on_rock(line.rock, at.x + bend(at.y, line.rock.d), at.y)
-	for prop: Prop in _props:
-		_put(prop)
+	for critter: Critter in critters:
+		critter.forget()
+	_placed = 0
+
+
+func is_placed() -> bool:
+	return _placed > _rocks.size() + _lines.size() + _props.size() + people.size()
+
+
+## Sets down the next thing: first the rocks, then what stands on them, and the shadows last.
+func place_more() -> void:
+	var n: int = _placed
+	_placed += 1
+	if n < _rocks.size():
+		_seat(_rocks[n])
+		return
+	n -= _rocks.size()
+	if n < _lines.size():
+		_measure(_lines[n])
+		return
+	n -= _lines.size()
+	if n < _props.size():
+		_put(_props[n])
+		return
+	n -= _props.size()
+	if n < people.size():
+		_stand(people[n])
+		return
 	chimneys.clear()
 	for roof: Prop in _roofs:
 		chimneys.append(roof.node.transform * Vector3(1.25, 4.45, 0.75))
-	for person: Spectator in people:
-		var spot: Vector2 = _spots[person]
-		var x: float = spot.x + bend(spot.y, (_standing[person] as Line).rock.d if _standing.has(person) else NAN)
-		var y: float = (_standing[person] as Line).heights[0] if _standing.has(person) else ground(x, spot.y)
-		person.position = Vector3(x, y, -spot.y)
-		person.forget()
-	for critter: Critter in critters:
-		critter.forget()
-	# Found later, when it comes into view, so that one picture does not have to do it all.
-	_fixed.clear()
+	_find_shades()
+
+
+func _measure(line: Line) -> void:
+	for i: int in line.heights.size():
+		var at: Vector2 = line.from.lerp(line.to, i / (line.heights.size() - 1.0))
+		line.heights[i] = _on_rock(line.rock, at.x + bend(at.y, line.rock.d), at.y)
+
+
+func _stand(person: Spectator) -> void:
+	var spot: Vector2 = _spots[person]
+	var x: float = spot.x + bend(spot.y, (_standing[person] as Line).rock.d if _standing.has(person) else NAN)
+	var y: float = (_standing[person] as Line).heights[0] if _standing.has(person) else ground(x, spot.y)
+	person.position = Vector3(x, y, -spot.y)
+	person.forget()
 
 
 ## As high as wanted, but with its foot in the snow all round.
@@ -319,8 +354,6 @@ func _up(x: float, d: float) -> Vector3:
 ## picture, which nobody sees, and even fewer of those that "camera" does not show. Without a camera everybody moves.
 func step(delta: float, clock: float, rider: float, speed: float, eye: Vector3, camera: Camera3D = null) -> void:
 	_frame += 1
-	if _fixed.is_empty():
-		_find_shades()
 	_still.visible = absf(distance - rider - 35.0) < SHADE_TO
 	eye.x = (eye.x - position.x) * side
 	var near: bool = distance - rider < 260.0
@@ -333,7 +366,13 @@ func step(delta: float, clock: float, rider: float, speed: float, eye: Vector3, 
 			# From where the animal is now. A herd runs on for long after the rider has passed the middle of the scene.
 			var far: float = distance - critter.position.z - rider
 			var runs: bool = critter.is_running()
-			every = pace(far, runs) if _is_shown(critter, camera) else UNSEEN_RUN if runs and absf(far) < HALF else UNSEEN
+			var seen: int = pace(far, runs)
+			var unseen: int = UNSEEN_RUN if runs and absf(far) < HALF else UNSEEN
+			var turn: int = i + _frame
+			if turn % seen != 0 and turn % unseen != 0:
+				# Not its turn, whether it is in the picture or not.
+				continue
+			every = seen if _is_shown(critter, camera) else unseen
 		if (i + _frame) % every == 0:
 			_move(critter, _moving[i], delta * every, clock, eye)
 	for i: int in people.size():
