@@ -1,9 +1,9 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 #include "look.gdshaderinc"
+#include "land.gdshaderinc"
 
 // Keep the shape in step with track/slope_terrain.gd.
-uniform float phases[8];
 uniform vec3 jumps[2]; // metres ahead, x, lip height
 uniform float travelled; // distance, wrapped at 256
 uniform float fallen = 0.0;
@@ -12,7 +12,6 @@ uniform vec4 rider; // x, y, ground height, 1 when touching
 uniform sampler2D noise_map : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D trail_map : repeat_enable, filter_linear; // one row per metre: x, strength, half width, ice
 
-const float RATES[8] = float[](0.0266236, 0.0747998, 0.0103003, 0.0849079, 0.0116355, 0.0238904, 0.0161107, 0.00826735);
 const float KICKER_LENGTH = 26.0;
 
 varying vec3 at; // x, height, metres ahead
@@ -20,26 +19,18 @@ varying vec3 slope_normal;
 varying float far;
 varying float haze;
 
-float wave(int i, float ahead) {
-	return sin(phases[i] + RATES[i] * ahead);
-}
-
-float path_x(float ahead) {
-	return 11.0 * wave(4, ahead) + 5.5 * wave(5, ahead);
-}
-
 float ice_at(float x, float ahead) {
-	return smoothstep(-0.62, -0.2, wave(6, ahead)) * (1.0 - smoothstep(4.4, 7.0, abs(x - path_x(ahead))));
+	return smoothstep(-0.62, -0.2, wave(6, ahead)) * (1.0 - smoothstep(5.8, 8.6, abs(x - path_x(ahead))));
 }
 
-float height_at(float x, float ahead) {
-	float strength = 0.72 + 0.28 * wave(2, ahead);
-	float h = strength * (6.4 * wave(0, ahead) + 3.6 * wave(1, ahead));
-	float climb = phases[7] + RATES[7] * ahead;
-	h += 50.0 * sin(climb - 0.35 * sin(climb));
+float height_at(float x, float ahead, vec2 sides) {
+	float h = hills(ahead);
 	h += 0.7 * sin(x * 0.11 + phases[3] + RATES[3] * ahead);
-	float outside = max(0.0, abs(x) - 26.0);
-	h += 0.035 * outside * min(outside, 30.0);
+	float outside = max(0.0, abs(x - path_x(ahead)) - sides.x);
+	float up = outside - 2.0;
+	float terrace = (4.3 + 0.7 * wave(2, ahead)) * smoothstep(0.0, 4.5, up) + 0.12 * max(0.0, up - 4.0);
+	float bank = mix(terrace, 0.035 * outside * min(outside, 30.0), smoothstep(16.0, 38.0, up));
+	h += mix(bank, 2.4 * smoothstep(0.0, 6.0, up) + 34.0 * smoothstep(17.0, 31.0, up) + 0.5 * max(0.0, up - 22.0), sides.y);
 	h -= 0.7 * ice_at(x, ahead);
 	for (int i = 0; i < 2; i++) {
 		float along = (ahead - jumps[i].x) / KICKER_LENGTH;
@@ -58,8 +49,9 @@ vec4 trail_at(float ahead) {
 void vertex() {
 	float ahead = -(MODEL_MATRIX * vec4(VERTEX, 1.0)).z;
 	float x = VERTEX.x;
-	float h = height_at(x, ahead);
-	slope_normal = normalize(vec3(h - height_at(x + 1.0, ahead), 1.0, height_at(x, ahead + 1.0) - h));
+	vec2 sides = valley(ahead);
+	float h = height_at(x, ahead, sides);
+	slope_normal = normalize(vec3(h - height_at(x + 1.0, ahead, sides), 1.0, height_at(x, ahead + 1.0, valley(ahead + 1.0)) - h));
 	if (ahead < 0.5) {
 		vec4 trail = trail_at(ahead);
 		h -= 0.30 * (1.0 - trail.a) * smoothstep(0.5, -2.5, ahead) * trail.g * (1.0 - smoothstep(trail.b * 0.4, trail.b * 1.5, abs(x - trail.r)));
@@ -130,5 +122,7 @@ void fragment() {
 		colour *= 1.0 - 0.42 * fallen * (1.0 - smoothstep(0.3, 1.3, near));
 	}
 
+	// The snow gives back the northern lights.
+	colour += vec3(0.03, 0.30, 0.17) * mood_sky.x * mood_aurora * (0.6 + 0.4 * sin(at.x * 0.06 + travelled * TAU / 256.0 * 3.0 + TIME * 0.5));
 	ALBEDO = SCREEN(in_mood(colour, haze, 0.0));
 }

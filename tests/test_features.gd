@@ -122,20 +122,186 @@ func test_double_coins() -> void:
 	check(events[0] > 0 and coins.taken == events[0] * 2, "%d coins count as %d" % [events[0], coins.taken])
 
 
+## Rides along the ice to the next avalanche, and returns the rider and the wall just after it started.
+func _meet_avalanche(seed_value: int) -> Array:
+	var terrain: SlopeTerrain = SlopeTerrain.new(seed_value)
+	var rider: SlopeRider = SlopeRider.new(_tuning, terrain)
+	var wall: Avalanche = Avalanche.new(terrain)
+	rider.distance = wall.next_start() - 5.0
+	for i: int in 60 * 60:
+		if wall.is_on():
+			break
+		rider.distance += 30.0 * TICK
+		rider.x = terrain.path_x(rider.distance)
+		wall.step(TICK, rider)
+	return [rider, wall, terrain]
+
+
 func test_avalanche_catches_only_the_slow() -> void:
 	for extra: float in [0.0, 6.0]:
-		var terrain: SlopeTerrain = SlopeTerrain.new(2)
-		var rider: SlopeRider = SlopeRider.new(_tuning, terrain)
-		var wall: Avalanche = Avalanche.new(terrain)
+		var met: Array = _meet_avalanche(2)
+		var rider: SlopeRider = met[0]
+		var wall: Avalanche = met[1]
 		var seen: Array[String] = []
-		wall.started.connect(func() -> void: seen.append("started"))
 		wall.escaped.connect(func() -> void: seen.append("escaped"))
 		wall.caught.connect(func() -> void: seen.append("caught"))
-		rider.distance = wall.next_start() + 1.0
-		for i: int in roundi((Avalanche.SECONDS + 4.0) / TICK):
-			rider.forward_speed = rider.plain_cruise() + extra
+		for i: int in roundi((Avalanche.FRIGHT + Avalanche.SECONDS + 4.0) / TICK):
+			rider.forward_speed = rider.plain_cruise() * (1.0 + rider.hurry) + extra
 			wall.step(TICK, rider)
-		check_equal(seen, ["started", "caught" if extra == 0.0 else "escaped"] as Array[String], "%.0f m/s above the cruising speed" % extra)
+		check_equal(seen, ["caught" if extra == 0.0 else "escaped"] as Array[String], "%.0f m/s above the cruising speed" % extra)
+
+
+## However the rider rides, the wall moves on down the slope, and never hangs at one distance as if tied to the rider.
+func test_avalanche_moves_on_its_own() -> void:
+	for extra: float in [3.0, 6.0, 12.0]:
+		var met: Array = _meet_avalanche(2)
+		var rider: SlopeRider = met[0]
+		var wall: Avalanche = met[1]
+		var least: float = INF
+		var most: float = -INF
+		var slowest: float = INF
+		for i: int in roundi((Avalanche.FRIGHT + Avalanche.SECONDS - 1.0) / TICK):
+			rider.forward_speed = rider.plain_cruise() * (1.0 + rider.hurry) + extra
+			rider.distance += rider.forward_speed * TICK
+			var before: float = rider.distance - rider.forward_speed * TICK - wall.gap
+			wall.step(TICK, rider)
+			slowest = minf(slowest, (rider.distance - wall.gap - before) / TICK)
+			if i > 15.0 / TICK:
+				least = minf(least, wall.gap)
+				most = maxf(most, wall.gap)
+		check(wall.is_on(), "%.0f m/s above cruising: still there" % extra)
+		check(slowest > 10.0, "%.0f m/s above cruising: always moves down, slowest %.1f m/s" % [extra, slowest])
+		check(most - least > 8.0, "%.0f m/s above cruising: comes closer and falls back, %.1f to %.1f m" % [extra, least, most])
+		check(most < 100.0, "%.0f m/s above cruising: stays a threat, %.1f m" % [extra, most])
+
+
+func test_avalanche_rolls_over_a_fallen_rider() -> void:
+	var met: Array = _meet_avalanche(2)
+	var rider: SlopeRider = met[0]
+	var wall: Avalanche = met[1]
+	var seen: Array[String] = []
+	wall.escaped.connect(func() -> void: seen.append("escaped"))
+	wall.caught.connect(func() -> void: seen.append("caught"))
+	for i: int in roundi((Avalanche.FRIGHT + 3.0) / TICK):
+		rider.forward_speed = rider.plain_cruise() * (1.0 + rider.hurry) + 6.0
+		wall.step(TICK, rider)
+	rider.crash()
+	rider.forward_speed = 0.0
+	var before: float = wall.gap
+	check(before > 25.0, "it is still far behind, %.0f m" % before)
+	var ticks: int = 0
+	while wall.is_on() and ticks < 600:
+		wall.step(TICK, rider)
+		check(wall.gap < before, "it comes closer all the time")
+		before = wall.gap
+		ticks += 1
+	check_equal(seen, ["caught"] as Array[String], "it reaches the rider")
+	check(ticks * TICK < 2.5, "soon, after %.1f s" % (ticks * TICK))
+
+
+func test_avalanche_stays_between_the_rock_walls() -> void:
+	var middle: float = Route.middle(1, 1)
+	for ahead: float in [-Route.HALVES[1], 0.0, Route.HALVES[1]]:
+		var width: float = Route.width(middle + ahead)
+		check_near(Route.wall(middle + ahead), 1.0, 0.001, "rock walls stand here")
+		for size: float in [0.2, 4.0, AvalancheView.BIGGEST]:
+			var before: float = -INF
+			for i: int in 41:
+				var off: float = AvalancheView.squeeze((i - 20) * 3.0, size, width, 1.0)
+				check(absf(off) + size <= width + AvalancheView.ROCK + 0.001, "a puff of %.1f m is not in the rock, %.1f m" % [size, off])
+				check(off >= before - 0.001, "from wall to wall, in the same order")
+				before = off
+	check_near(AvalancheView.squeeze(40.0, 9.0, Route.OPEN, 0.0), 40.0, 0.001, "wide in the open valley")
+
+
+func test_avalanche_starts_where_it_can_be_seen() -> void:
+	for seed_value: int in 12:
+		var met: Array = _meet_avalanche(seed_value)
+		var rider: SlopeRider = met[0]
+		var wall: Avalanche = met[1]
+		var terrain: SlopeTerrain = met[2]
+		check(wall.is_on(), "slope %d has an avalanche" % seed_value)
+		check(rider.distance < Avalanche.FIRST + Avalanche.SPREAD + 250.0, "slope %d: it does not wait long, %.0f m" % [seed_value, rider.distance])
+		check(terrain.mountain(rider.distance) < terrain.mountain(rider.distance - 40.0), "slope %d: it comes down a hill" % seed_value)
+		for cell: int in 40:
+			var jump: Vector3 = terrain.kicker(cell)
+			var ahead: float = jump.x - rider.distance
+			check(jump.z <= 0.0 or ahead < -SlopeTerrain.KICKER_LENGTH or ahead > 90.0, "slope %d: no ramp %.0f m ahead" % [seed_value, ahead])
+
+
+func test_avalanche_waits_for_a_rider_in_the_air() -> void:
+	var met: Array = _meet_avalanche(3)
+	var place: float = (met[0] as SlopeRider).distance
+	var terrain: SlopeTerrain = met[2]
+	var rider: SlopeRider = SlopeRider.new(_tuning, terrain)
+	var wall: Avalanche = Avalanche.new(terrain)
+	rider.distance = place
+	rider.grounded = false
+	wall.step(TICK, rider)
+	check(not wall.is_on(), "not in the air")
+	rider.grounded = true
+	wall.step(TICK, rider)
+	check(wall.is_on(), "but right after landing")
+
+
+func test_the_fright_is_safe_and_then_the_rider_hurries() -> void:
+	var met: Array = _meet_avalanche(2)
+	var rider: SlopeRider = met[0]
+	var wall: Avalanche = met[1]
+	check(wall.is_fright() and wall.is_safe(), "it begins with the fright")
+	var before: float = -1.0
+	var ticks: int = 0
+	while wall.is_fright() and ticks < 1000:
+		check(wall.fright_part() > before, "the fright goes on")
+		before = wall.fright_part()
+		check_near(wall.gap, Avalanche.START_GAP, 0.001, "the wall keeps its distance")
+		check_near(rider.hurry, 0.0, 0.001, "no hurry yet")
+		wall.step(TICK, rider)
+		ticks += 1
+	check_near(ticks * TICK, Avalanche.FRIGHT, 0.05, "seconds of fright")
+	check(wall.is_safe(), "still safe while the camera comes back")
+	for i: int in 120:
+		rider.forward_speed = 60.0
+		wall.step(TICK, rider)
+	check(not wall.is_safe(), "and then it counts")
+	check_near(rider.hurry, Avalanche.HURRY, 0.001, "faster by this share")
+	while wall.is_on():
+		wall.step(TICK, rider)
+	for i: int in 240:
+		wall.step(TICK, rider)
+	check_near(rider.hurry, 0.0, 0.001, "calm again after the escape")
+
+
+func test_hurry_is_felt_in_the_speed() -> void:
+	var speeds: Array[float] = []
+	for hurry: float in [0.0, Avalanche.HURRY]:
+		var rider: SlopeRider = SlopeRider.new(_tuning, SlopeTerrain.new(2))
+		rider.elapsed = 200.0
+		rider.hurry = hurry
+		speeds.append(rider.cruise())
+		rider.extra_speed = 100.0
+		check_near(rider.cruise(), _tuning.speed_cap * (1.0 + hurry), 0.01, "highest speed")
+	check_near(speeds[1] / speeds[0], 1.0 + Avalanche.HURRY, 0.01, "cruising speed")
+
+
+func test_the_ride_finds_the_ice_in_a_fright() -> void:
+	var met: Array = _meet_avalanche(5)
+	var wall: Avalanche = met[1]
+	var terrain: SlopeTerrain = met[2]
+	var from: SlopeRider = met[0]
+	for side: float in [-1.0, 1.0]:
+		var rider: SlopeRider = SlopeRider.new(_tuning, terrain)
+		rider.distance = from.distance
+		rider.x = clampf(terrain.path_x(rider.distance) + side * 14.0, -24.0, 24.0)
+		rider.y = terrain.height(rider.x, rider.distance)
+		rider.start(1.0)
+		rider.elapsed = 100.0
+		rider.forward_speed = 32.0
+		var off: float = absf(rider.x - terrain.path_x(rider.distance))
+		for i: int in roundi(Avalanche.FRIGHT / TICK):
+			rider.steer = wall.guide(rider)
+			rider.step(TICK)
+		check(absf(rider.x - terrain.path_x(rider.distance)) < minf(off, 5.0), "%.1f m from the ice, before it was %.1f" % [absf(rider.x - terrain.path_x(rider.distance)), off])
 
 
 func test_avalanche_is_a_fair_threat() -> void:

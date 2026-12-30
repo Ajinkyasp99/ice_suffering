@@ -119,6 +119,7 @@ func _bake(look: CharacterDef) -> void:
 	_build_head()
 	_carve_skin()
 	_split_borders()
+	_measure_goggles()
 	_build_face()
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -347,7 +348,6 @@ func _build_head() -> void:
 				_ear(side, Vector3(0.31, 0.34, 0.03), Vector3(0.45, 0.86, 0.05), 0.20, 0.045, fur, DARK.lerp(fur, 0.25))
 				_paint(&"ear", HEAD + Vector3(side * 0.46, 0.88, 0.05), Vector3.ONE * 0.24, DARK)
 			_paint(&"fur", HEAD + Vector3(0, -0.30, -0.60), Vector3(0.26, 0.21, 0.50), belly, 0.004)
-			_goggles()
 		&"bear":
 			_snout(Vector3(0, -0.15, -0.38), Vector3(0, -0.14, -0.57), 0.25, 0.20, belly)
 			for side: float in [-1.0, 1.0]:
@@ -471,13 +471,38 @@ func _round_ear(side: float, at: Vector3, radius: float, colour: Color, inside: 
 	_use_bone(&"head")
 
 
-## Ski goggles, pushed up on the forehead.
-func _goggles() -> void:
-	_use_bone(&"head")
-	var tilt: Vector3 = Vector3(0.50, 0, 0)
-	_paints.append(_shape(Kind.BOX, Vector3(1.0, 0.055, 1.0), Transform3D(Basis.from_euler(tilt), HEAD + Vector3(0, 0.10, 0)), DARK.lightened(0.10), &"fur", 0.004))
-	_box(HEAD + Vector3(0, 0.38, -0.40), Vector3(0.31, 0.135, 0.10), 0.095, Color(0.95, 0.96, 1.0), &"frame", 0.01, tilt + Vector3(0.12, 0, 0))
-	_box(HEAD + Vector3(0, 0.415, -0.455), Vector3(0.25, 0.09, 0.085), 0.075, Color(0.16, 0.42, 0.86), &"glass", 0.01, tilt + Vector3(0.12, 0, 0)).shine = 0.9
+## How the goggles of player/goggles.gd fit this head, on the forehead and over the eyes: the radius of the strap in
+## each direction, and how far forward the glasses have to be to clear the face.
+func _measure_goggles() -> void:
+	var head: Array[Shape] = []
+	for shape: Shape in _shapes:
+		if shape.name in [&"fur", &"metal", &"screen", &"trim"]:
+			head.append(shape)
+	_model.strap.clear()
+	_model.glasses = Vector2.ZERO
+	for place: int in 2:
+		var turn: Basis = Basis(Vector3.RIGHT, Goggles.UP_TURN if place == 0 else 0.0)
+		for i: int in Goggles.STRAP_PARTS + 1:
+			var a: float = TAU * i / Goggles.STRAP_PARTS - PI
+			var way: Vector3 = Vector3(sin(a), 0.0, cos(a))
+			var far: float = _outside(head, turn, Vector3(0, Goggles.EYE_LINE, 0), way, 1.0)
+			_model.strap.append(clampf(far, 0.40, 0.70) + 0.014)
+		var front: float = 0.0
+		for x: float in [-0.36, -0.28, -0.20, -0.12, 0.12, 0.20, 0.28, 0.36]:
+			for y: float in [-0.06, 0.0, 0.07, 0.13]:
+				var far: float = _outside(head, turn, Vector3(x, Goggles.EYE_LINE + y, 0), Vector3.FORWARD, 1.0)
+				front = maxf(front, far + Goggles.WRAP * x * x)
+		_model.glasses[place] = minf(front + (0.01 if place == 0 else 0.065), 0.70)
+
+
+## How far out the head reaches on this side, seen from its middle.
+func _outside(head: Array[Shape], turn: Basis, from: Vector3, way: Vector3, far: float) -> float:
+	for i: int in 200:
+		var left: float = _far_of(HEAD + turn * (from + way * far), head)
+		if left < 0.001 or far < 0.0:
+			break
+		far -= left * 0.7
+	return far
 
 
 # ---- Eyes, noses and mouths: small and crisp, so they are added as they are ----
@@ -488,6 +513,10 @@ func _build_face() -> void:
 	var eye: Vector2 = Vector2(0.235, 0.06)
 	_new_bone(&"eyes", &"head", HEAD + Vector3(0, eye.y, 0), HEAD)
 	for side: float in [-1.0, 1.0]:
+		# Each eye moves on its own, for fear and for looking to the side.
+		var middle: Vector2 = {&"robot": Vector2(0.19, 0.05), &"owl": Vector2(0.215, 0.05), &"yeti": Vector2(0.19, 0.07)}.get(species, eye)
+		var spot: Vector3 = _front(face, side * middle.x, middle.y)
+		_new_bone(&"eye_l" if side < 0.0 else &"eye_r", &"eyes", spot, spot + Vector3(0, 0.1, 0))
 		match species:
 			&"robot":
 				_dot(face, side * 0.19, 0.05, Vector3(0.085, 0.115, 0.03), _look.belly, 0.0)
@@ -541,10 +570,15 @@ func _build_face() -> void:
 		for i: int in 9:
 			var x: float = (i - 4) / 4.0
 			smile.append(Vector2(x * wide, low + 0.030 * x * x))
+		var lips: Vector3 = _front(face, 0.0, low - 0.02)
+		_new_bone(&"mouth", &"head", lips, lips + Vector3(0, 0.1, 0))
+		_use_bone(&"head")
 		_line(smile, 0.013, line)
 	# Brows give the face its mood.
 	if species in [&"bear", &"yeti", &"fox", &"reindeer", &"dragon"]:
 		for side: float in [-1.0, 1.0]:
+			var brow: Vector3 = _front(face, side * 0.235, 0.25)
+			_new_bone(&"brow_l" if side < 0.0 else &"brow_r", &"head", brow, brow + Vector3(0, 0.1, 0))
 			_line([Vector2(side * 0.16, 0.235), Vector2(side * 0.235, 0.262), Vector2(side * 0.305, 0.235)], 0.021, _look.fur.darkened(0.45))
 	_use_bone(&"body")
 	for i: int in 2:

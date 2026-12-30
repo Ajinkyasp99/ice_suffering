@@ -99,7 +99,7 @@ static func _painted() -> ShaderMaterial:
 		_paint = ShaderMaterial.new()
 		_paint.shader = _shader
 		_paint.set_shader_parameter("vertex_colours", true)
-		_paint.set_shader_parameter("near_shrink", false)
+		_paint.set_shader_parameter("scenery", false)
 		MoodLight.add(_paint)
 	return _paint
 

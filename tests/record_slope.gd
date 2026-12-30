@@ -1,6 +1,7 @@
 extends SceneTree
 ## Plays the slope with a simple bot. Use with --write-movie.
-## Modes: home, gallery, or ride / fly / ice / flips / crash / tree / ghost / ghostfall / brake / sharp, which take a ride and a character: tree comet ember.
+## life_<kind of scene> shows a scene on the mountains, life_<kind>_<n> its n-th place.
+## Modes: home, gallery, or ride / fly / ice / flips / crash / tree / ghost / ghostfall / brake / sharp / avalanche / buried / hit, which take a ride and a character: tree comet ember.
 
 
 class Bot extends Node:
@@ -23,6 +24,26 @@ class Bot extends Node:
 			return
 		if run.state == SlopeRun.State.HOME and _time > 0.6:
 			run.begin()
+			# Just before the first avalanche.
+			if mode == "avalanche" or mode == "buried" or mode == "hit":
+				_go_to_avalanche()
+			elif mode == "wonder":
+				run._aurora.value = 0.4
+				run.avalanche._index = 1
+				_go_to(_lights_at() - 45.0)
+			elif mode.begins_with("look_"):
+				_go_to(_scene_at() + 35.0)
+				_look_closer()
+			elif mode.begins_with("route_"):
+				var kind: int = Route.KINDS.find(StringName(mode.split("_")[1]))
+				_go_to(Route.middle(kind, 0) - Route.HALVES[kind] - 75.0)
+			elif mode.begins_with("life_"):
+				_go_to(_scene_at())
+		if mode == "buried" and run.avalanche.left > 0.0 and run.avalanche.left < Avalanche.SECONDS - 2.0:
+			run.avalanche.gap = minf(run.avalanche.gap, 0.1)
+		# A crash while the avalanche is still far behind.
+		if mode == "hit" and run.avalanche.left > 0.0 and run.avalanche.left < Avalanche.SECONDS - 3.0 and not run.rider.finished:
+			run.rider.crash()
 		if mode == "fly" and run.rider.distance > 60.0 and not _flew:
 			_flew = true
 			run.jets.spot = Vector3(run.rider.x, run.rider.y, run.rider.distance)
@@ -49,6 +70,67 @@ class Bot extends Node:
 		# Full turns from one side to the other.
 		if mode == "sharp" and run.state == SlopeRun.State.RIDING:
 			input.steer = 1.0 if fmod(_time, 3.0) < 1.5 else -1.0
+
+	## look_<kind>_<n> is a close view, from beside the scene. With _l it shows the left mountain.
+	func _look_closer() -> void:
+		var eye: Camera3D = Camera3D.new()
+		eye.fov = 50.0
+		run.add_child(eye)
+		eye.make_current()
+		var kind: int = LifeLine.KINDS.find(StringName(mode.split("_")[1]))
+		run.get_tree().process_frame.connect(func() -> void:
+			var scene: LifeScene = run.get_node("Life")._scenes[kind]
+			var side: float = -1.0 if mode.ends_with("_l") else 1.0
+			var d: float = scene.distance - 11.0
+			var x: float = run.terrain.path_x(d) + side * 14.0
+			eye.position = Vector3(x, run.terrain.height(x, d) + 5.0, run.view_distance - d)
+			eye.look_at(Vector3(scene.position.x + side * 28.0, run.terrain.height(scene.position.x + side * 27.0, scene.distance) + 1.2, run.view_distance - scene.distance - 1.0)))
+
+	## The first place in the night where the northern lights may come.
+	func _lights_at() -> float:
+		var rider: SlopeRider = SlopeRider.new(run.tuning, run.terrain)
+		rider.distance = 2 * SkyMood.EVERY + Wonder.FROM + 20.0
+		for i: int in 3:
+			run.jets.step(rider)
+		while not run.wonder._is_good_place(rider):
+			rider.distance += 5.0
+			run.jets.step(rider)
+		return rider.distance
+
+	## The distance from which the wanted scene is seen best.
+	func _scene_at() -> float:
+		var words: PackedStringArray = mode.split("_")
+		var round_: int = int(words[2]) if words.size() > 2 else 0
+		return run.life.spot(LifeLine.KINDS.find(StringName(words[1])) + round_ * LifeLine.KINDS.size()).distance - 120.0
+
+	func _go_to(distance: float) -> void:
+		var rider: SlopeRider = run.rider
+		rider.elapsed = 60.0
+		rider.distance = distance
+		rider.x = run.terrain.path_x(distance)
+		rider.y = run.terrain.height(rider.x, distance)
+		rider.start(1.0)
+		rider.push()
+		rider.forward_speed = 27.0
+		run.remember()
+
+	## Puts the rider on the ice, a second before the place where the first avalanche starts.
+	func _go_to_avalanche() -> void:
+		var scout: SlopeRider = SlopeRider.new(run.tuning, run.terrain)
+		var wall: Avalanche = Avalanche.new(run.terrain)
+		scout.distance = Avalanche.FIRST
+		while not wall.is_on():
+			scout.distance += 0.5
+			wall.step(0.01, scout)
+		var rider: SlopeRider = run.rider
+		rider.elapsed = 100.0
+		rider.distance = scout.distance - 30.0
+		rider.x = run.terrain.path_x(rider.distance)
+		rider.y = run.terrain.height(rider.x, rider.distance)
+		rider.start(1.0)
+		rider.push()
+		rider.forward_speed = 30.0
+		run.remember()
 
 	## Every shop item for a third of a second.
 	func _gallery() -> void:

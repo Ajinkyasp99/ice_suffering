@@ -58,7 +58,10 @@ func step(rider: SlopeRider) -> int:
 	var to: float = rider.distance + (JET_AHEAD if flying else MAGNET_AHEAD if magnet else AHEAD)
 	for slot: int in COUNT + SKY:
 		var spot: Vector4 = spots[slot]
-		if spot.w > 0.0 and spot.z > _last_distance and spot.z <= to and absf(spot.x - rider.x) < reach_x and spot.y - 1.0 - rider.y < reach_up and rider.y - spot.y + 1.0 < reach_down:
+		# Most coins are still far ahead.
+		if spot.z > to or spot.z <= _last_distance:
+			continue
+		if spot.w > 0.0 and absf(spot.x - rider.x) < reach_x and spot.y - 1.0 - rider.y < reach_up and rider.y - spot.y + 1.0 < reach_down:
 			spots[slot].w = 0.0
 			taken += worth
 			collected.emit(slot)
@@ -77,7 +80,7 @@ func fill_sky(from: float, speed: float, seconds: float) -> void:
 	var gap: float = maxf(4.0, speed * (seconds - 1.6) / SKY)
 	for i: int in SKY:
 		var along: float = first + i * gap
-		var across: float = clampf(_terrain.path_x(along) + 8.0 * sin(i * 0.26), -SlopeTerrain.HALF_WIDTH + 5.0, SlopeTerrain.HALF_WIDTH - 5.0)
+		var across: float = _terrain.path_x(along) + 8.0 * sin(i * 0.26)
 		spots[COUNT + i] = Vector4(across, _terrain.cruise(along) + 1.0, along, 1.0)
 	sky_filled.emit()
 
@@ -100,7 +103,7 @@ func _fill(slot: int) -> void:
 	var lean: float = 0.0 if _terrain.roll(n, 71) < 0.75 else (_terrain.roll(n, 72) - 0.5) * 26.0
 	for i: int in GROUP:
 		var along: float = lip + 3.0 + i * SPACING if arc else start + i * SPACING
-		var across: float = jump.y if arc else clampf(_terrain.path_x(along) + lean, -19.0, 19.0)
+		var across: float = jump.y if arc else _terrain.path_x(along) + clampf(lean, 4.0 - Route.width(along), Route.width(along) - 4.0)
 		var height: float = _terrain.height(across, along) + 1.0
 		if arc:
 			var t: float = i * SPACING / 44.0

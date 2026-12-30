@@ -5,6 +5,9 @@ extends MeshInstance3D
 
 const CELL: float = 2.0
 const BEHIND: float = 28.0
+## Behind the camera the rows are further apart. They only show when the rider looks back at an avalanche.
+const FAR_BEHIND: float = 124.0
+const BEHIND_ROW: float = 4.0
 ## Rows get further apart where they are too small to see: until this many metres ahead, this far apart.
 const ROWS: Array[Vector2] = [Vector2(160.0, 2.0), Vector2(256.0, 4.0), Vector2(384.0, 8.0)]
 const HALF_COLUMNS: int = 48
@@ -22,7 +25,7 @@ var _trail_texture: ImageTexture
 func _ready() -> void:
 	mesh = _grid()
 	_trail = TrailMap.new(Vector4(run.rider.x, 0.0, 1.0, 0.0))
-	custom_aabb = AABB(Vector3(-120, -120, -420), Vector3(240, 300, 480))
+	custom_aabb = AABB(Vector3(-120, -160, -420), Vector3(240, 340, 580))
 	_trail_texture = ImageTexture.create_from_image(_trail.image)
 	_material.shader = SHADER
 	MoodLight.add(_material)
@@ -53,6 +56,7 @@ func _process(_delta: float) -> void:
 		var jump: Vector3 = run.terrain.kicker(cell + i)
 		jumps.append(Vector3(jump.x - run.view_distance, jump.y, jump.z))
 	_material.set_shader_parameter("jumps", jumps)
+	_material.set_shader_parameter("route", Route.near(run.view_distance))
 	var ground: float = run.terrain.height(run.view_x, run.view_distance)
 	_material.set_shader_parameter("fallen", run.fallen)
 	_material.set_shader_parameter("fallen_spots", run.fallen_spots)
@@ -63,7 +67,9 @@ func _grid() -> ArrayMesh:
 	var points: PackedVector3Array = []
 	var faces: PackedInt32Array = []
 	var columns: int = HALF_COLUMNS * 2 + 1
-	var lines: PackedFloat32Array = [-BEHIND]
+	var lines: PackedFloat32Array = [-FAR_BEHIND]
+	while lines[-1] < -BEHIND:
+		lines.append(lines[-1] + BEHIND_ROW)
 	for part: Vector2 in ROWS:
 		while lines[-1] < part.x:
 			lines.append(lines[-1] + part.y)

@@ -35,6 +35,7 @@ func _ready() -> void:
 	run.powers.shield_broken.connect(func() -> void:
 		_box.play("shield")
 		Settings.vibrate(60))
+	run.wonder.started.connect(func() -> void: _box.play("best", 0.75, 0.6))
 	run.avalanche.escaped.connect(func() -> void: _box.play("goal"))
 	run.best_beaten.connect(func() -> void: _box.play("best"))
 
@@ -47,7 +48,7 @@ func _process(_delta: float) -> void:
 	_box.pitch["wind"] = 0.8 + 0.6 * run.pace
 	_box.wanted["ice"] = 0.55 * rider.on_ice * (0.35 + 0.65 * absf(rider.side_velocity) / run.tuning.side_speed) * float(riding and rider.grounded)
 	_box.wanted["jet"] = 0.6 * float(riding and flying)
-	_box.wanted["rumble"] = lerpf(1.0, 0.45, clampf(run.avalanche.gap / Avalanche.START_GAP, 0.0, 1.0)) * float(riding and run.avalanche.is_on())
+	_box.wanted["rumble"] = lerpf(1.0, 0.45, clampf(run.avalanche.gap / Avalanche.START_GAP, 0.0, 1.0)) * float((riding or rider.has_crashed) and run.avalanche.is_on())
 	_box.wanted["music_base"] = 0.55 if riding else 0.45
 	_box.wanted["music_drums"] = 0.6 * smoothstep(0.15, 0.4, run.pace) * float(riding)
 	_box.wanted["music_lead"] = float(riding) * maxf(0.7 * float(run.rush.is_on() or flying or run.avalanche.is_on()), 0.4 * smoothstep(0.62, 0.85, run.pace))

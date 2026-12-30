@@ -57,6 +57,25 @@ var _drag_ease: SoftValue = SoftValue.new()
 ## 1 when standing still at home, 0 on the way.
 var _still: float = 1.0
 var _moments: RiderMoments = RiderMoments.new()
+var _fright: Fright = Fright.new()
+var _gaze: Gaze = Gaze.new()
+var _sky_look: SoftValue = SoftValue.new()
+var _sky_side: SoftValue = SoftValue.new()
+var _awe: SoftValue = SoftValue.new()
+var _open_arms: SoftValue = SoftValue.new()
+## Waves back at people on the mountain.
+var _greet: SoftValue = SoftValue.new()
+var _greeted: float = 0.0
+## The same values, but soft. The eyes go first, then the head, then the shoulders: that makes a turn look alive.
+var _eye_look: SoftValue = SoftValue.new()
+var _head_look: SoftValue = SoftValue.new()
+var _body_look: SoftValue = SoftValue.new()
+var _fear: SoftValue = SoftValue.new()
+var _hear: SoftValue = SoftValue.new()
+var _panic: SoftValue = SoftValue.new()
+var _grab: SoftValue = SoftValue.new()
+## Goggles that are not worn all the time are drawn a few times, tiny, while loading.
+var _first_frames: int = 3
 ## Snow stuck to the fur, one node for each lot that comes off.
 var _snow: Array[Node3D] = []
 
@@ -65,7 +84,7 @@ func _ready() -> void:
 	show_items(Profile.shared().ride(), Profile.shared().character())
 	run.rider.landed.connect(func(impact: float, seconds: float) -> void:
 		_squash_speed -= clampf(impact * 0.5, 1.0, 7.0)
-		if _moments.land(impact, seconds):
+		if not run.wonder.is_on() and _moments.land(impact, seconds):
 			run.big_landing.emit())
 	run.rider.launched.connect(func() -> void: _squash_speed += 2.5)
 	run.rider.crashed.connect(_start_fall)
@@ -161,7 +180,9 @@ func _process(delta: float) -> void:
 	# Ice slides: the ride points further into the turn than it travels.
 	_ice = lerpf(_ice, rider.on_ice, 1.0 - exp(-8.0 * delta))
 	var drift: float = 1.0 + 0.55 * _ice
-	rotation = Vector3(_pitch, _yaw - bank * 0.55 * drift, -bank * (0.5 + 0.35 * _fly))
+	_step_fright(delta)
+	var steady: float = 1.0 - 0.7 * _head_look.value
+	rotation = Vector3(_pitch, _yaw - bank * 0.55 * drift * steady, -bank * (0.5 + 0.35 * _fly) * steady)
 	if flip != 0.0:
 		# Turn around the middle of the body, not around the feet.
 		var middle: Vector3 = Vector3(0.0, 1.25, 0.0)
@@ -174,28 +195,109 @@ func _process(delta: float) -> void:
 		_squash_speed += (-_squash * 260.0 - _squash_speed * 17.0) * delta / steps
 		_squash += _squash_speed * delta / steps
 	var off_ice: bool = not rider.grounded and rider.air_seconds > BUMP_SECONDS
-	var busy: bool = not riding or off_ice or rider.brake > 0.0 or rider.jet_left > 0.0 or run.flips.direction != 0
+	var busy: bool = not riding or off_ice or rider.brake > 0.0 or rider.jet_left > 0.0 or run.flips.direction != 0 or _fright.look > 0.4 or _fright.grab > 0.1 or run.avalanche.is_fright() or run.wonder.is_on() or _gaze.grab > 0.1
 	# A pause or a fall stops the push where it is.
 	var turn: float = run.view_side / run.tuning.side_speed
 	var breathes: bool = _moments.step(delta, turn, not busy, _push.part >= 0.0)
 	# A hand on the ice cannot push.
-	_push.step(delta, rider.elapsed, _kind == &"skis", not busy and _moments.drag < 0.3, rider.is_pushing())
+	_push.step(delta, rider.elapsed, _kind == &"skis", not busy and _moments.drag < 0.3, rider.is_pushing() or rider.hurry > 0.05)
 	_stick_work = _stick_ease.follow(1.0 if riding and not off_ice and rider.jet_left <= 0.0 else 0.0, 15.0, delta)
 	_drag = _drag_ease.follow(_moments.drag * _moments.side, 15.0, delta)
 	_key = _push.pose()
 	_pose(bank, delta)
+	_pose_wonder()
+	_pose_fright()
+	_wave_back(delta, riding and not busy)
 	_drag_hand()
 	_shake_off(riding)
 	for i: int in 2:
 		_person.reach(i, _hands[i])
 	_place_feet()
 	_place_sticks()
-	_person.blink(_clock)
+	_person.blink(_clock if _fear.value < 0.3 else 1.0)
 	var still: float = 1.0 - smoothstep(0.0, 0.06, run.pace) if not riding else 0.0
 	_still = lerpf(_still, still, 1.0 - exp(-4.0 * delta))
 	_person.trail(delta, _clock, clampf(rider.forward_speed / 20.0, 0.0, 1.0) * (1.0 - _still), _still, _lie)
 	if breathes and riding and not flying and _person_kind != &"robot":
 		run.breathed.emit(_person.head.to_global(Vector3(0, 0.30, -0.85)))
+
+
+## Follows the avalanche, and moves the face and the goggles.
+func _step_fright(delta: float) -> void:
+	_fright.step(delta, run.avalanche)
+	_gaze.step(delta, run.wonder)
+	_sky_look.follow(_gaze.up, 7.0, delta)
+	_sky_side.follow(_gaze.side, 5.0, delta)
+	_awe.follow(_gaze.awe, 12.0, delta)
+	_open_arms.follow(_gaze.arms, 9.0, delta)
+	var worn: float = maxf(_fright.worn, _gaze.worn)
+	var pair: float = maxf(_fright.pair, _gaze.pair)
+	_eye_look.follow(_fright.look, 26.0, delta)
+	_head_look.follow(_fright.look, 13.0, delta)
+	_body_look.follow(_fright.look, 10.0, delta)
+	_fear.follow(_fright.fear, 14.0, delta)
+	_hear.follow(_fright.hear, 18.0, delta)
+	_panic.follow(_fright.panic, 18.0, delta)
+	_grab.follow(maxf(_fright.grab, _gaze.grab) * (1.0 - _lie), 18.0, delta)
+	_person.show_fear(_fear.value, _hear.value, _eye_look.value - _head_look.value, worn, _clock)
+	_person.show_awe(_awe.value, _clock)
+	_person.goggles.wear(worn, _fright.glint)
+	if not _person.keeps_goggles:
+		_first_frames = maxi(0, _first_frames - 1)
+		_person.goggles.visible = pair > 0.0 or _first_frames > 0
+		_person.goggles.scale = Vector3.ONE * maxf(pair, 0.001)
+
+
+## Stands up tall, puts the head back and opens the arms to the sky.
+func _pose_wonder() -> void:
+	var up: float = _sky_look.value
+	if up < 0.001 and _open_arms.value < 0.001:
+		return
+	var head: Node3D = _person.head
+	var body: Node3D = _person.body
+	body.rotation.x += (0.16 - body.rotation.x) * 0.8 * up
+	head.rotation.x = lerpf(head.rotation.x, 0.42, up)
+	head.rotation.y += 0.38 * _sky_side.value
+	head.rotation.z += 0.08 * _sky_side.value
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		_hands[i] = _hands[i].lerp(Vector3(side * 1.05, 1.24 + 0.04 * sin(_clock * 2.6 + i), -0.16), _open_arms.value)
+
+
+## One hand with its stick goes up for people who cheer.
+func _wave_back(delta: float, free: bool) -> void:
+	var life: LifeView = run.get_node_or_null(^"Life") as LifeView
+	_greeted = _greeted + delta if life != null and life.greets() else 0.0
+	var part: float = _greet.follow(1.0 if free and _greeted > 0.25 and _greeted < 1.9 and absf(_drag) < 0.1 else 0.0, 11.0, delta)
+	if part > 0.001:
+		_hands[0] = _hands[0].lerp(Vector3(-0.92 + 0.16 * sin(_clock * 9.0), 1.42, -0.20), part)
+		_person.head.rotation.x += 0.10 * part
+
+
+## Looks back over the right shoulder, throws the hands up, and pulls the goggles down with one of them.
+func _pose_fright() -> void:
+	var turn: float = _body_look.value
+	var head_turn: float = _head_look.value
+	var shake: float = sin(_clock * 47.0) * 0.014 * _fear.value
+	var body: Node3D = _person.body
+	var head: Node3D = _person.head
+	# Somebody who already stands sideways turns the shoulders less.
+	var back: float = minf(-0.85, _person.seat.sideways - 0.45)
+	_person_root.position.x += shake
+	body.rotation.x += 0.22 * _panic.value + 0.10 * turn
+	body.rotation.y = lerpf(body.rotation.y, back, turn)
+	body.rotation.z += 0.10 * turn
+	head.rotation.x += 0.16 * head_turn + 0.06 * _hear.value
+	head.rotation.y = lerpf(head.rotation.y, -2.27 - back, head_turn) + shake * 2.0
+	head.rotation.z += 0.10 * head_turn + 0.10 * _hear.value
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		# The hands follow the shoulders only half of the way.
+		_hands[i] = Basis(Vector3.UP, 0.40 * turn) * _hands[i]
+		_hands[i] = _hands[i].lerp(Vector3(side * (1.02 + 0.04 * sin(_clock * 33.0 + i * 2.0)), 1.20 + 0.06 * sin(_clock * 39.0 + i), -0.20), _panic.value)
+	var hold: Vector3 = head.transform * _person.goggles.edge(lerpf(1.0, -1.0, clampf(head_turn, 0.0, 1.0)))
+	_hands[1] = _hands[1].lerp(hold, _grab.value)
+	_person.arms[1].stretch = 1.0 + 0.22 * _grab.value
 
 
 ## In a sharp turn the rider leans right over and drags the inner hand on the ice.
@@ -266,6 +368,9 @@ func _place_sticks() -> void:
 		var working: Vector3 = Vector3(ahead.x * out, -drop, ahead.y * out) / _stick_length
 		var free: Vector3 = Vector3(side * 0.22, -0.62, 0.80).lerp(Vector3(side * 0.24, -1.0, -0.16), _still).normalized()
 		var way: Vector3 = free.slerp(working, _stick_work)
+		var up: float = maxf(maxf(_panic.value, _open_arms.value), _grab.value if i == 1 else _greet.value)
+		if up > 0.001:
+			way = way.slerp((_person.body.basis.orthonormalized() * Vector3(side * 0.70, -0.55 + 0.1 * sin(_clock * 31.0 + i), 0.45)).normalized(), up)
 		if side * _drag > 0.0:
 			# The stick in the hand that is down trails behind it, flat on the ice.
 			var trail: Vector3 = to_local(to_global(hand) + Vector3(side * 0.25, 0.0, 1.2)) - hand

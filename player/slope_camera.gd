@@ -9,6 +9,21 @@ const MAX_RISE: float = 3.0
 const ROOM_SHARE: float = 0.35
 const ROOM_METRES: float = 5.0
 
+## Two views of the rider who looks back at an avalanche: first from ahead, with the snow behind, then close, on the
+## face. Degrees round the rider (0 is behind), metres away, metres up, height and metres back of the point in the
+## middle, and the lens.
+const WIDE_SHOT: Array[float] = [142.0, 8.0, 2.4, 3.4, 4.0, 66.0]
+const FACE_SHOT: Array[float] = [50.0, 6.2, 2.0, 1.95, 0.0, 48.0]
+## The parts of the fright when the camera leaves, goes on to the face, and goes back.
+const WIDE_FROM: float = 0.0
+const FACE_FROM: float = 0.42
+const BACK_FROM: float = 0.88
+## The northern lights: low behind the rider with the whole sky ahead, then round to the face.
+const SKY_SHOT: Array[float] = [2.0, 8.2, 0.7, 5.0, 0.0, 66.0]
+const AWE_SHOT: Array[float] = [158.0, 6.0, 0.7, 3.3, 0.0, 62.0]
+const SKY_FROM: float = 0.03
+const AWE_FROM: float = 0.44
+
 @export var run: SlopeRun
 @export var offset: Vector3 = Vector3(0.0, 7.4, 13.5)
 @export var pitch_degrees: float = -20.0
@@ -42,13 +57,20 @@ var _turned: Vector2 = Vector2.ZERO
 var _clock: float = 0.0
 ## 1 on the home screen, 0 while riding.
 var _home: float = 1.0
+var _fov: float
+## How much of the picture is the look at the frightened rider, and that view.
+var _shot_part: SoftValue = SoftValue.new()
+var _shot: Array[SoftValue] = []
 
 
 func _ready() -> void:
 	_x = run.rider.x
 	_rider_x = _x
 	_y = run.rider.y
-	fov = run.tuning.fov_min - 14.0
+	_fov = run.tuning.fov_min - 14.0
+	fov = _fov
+	for value: float in FACE_SHOT:
+		_shot.append(SoftValue.new(value))
 	run.boosted.connect(func() -> void: _kick = 1.0)
 	run.rider.crashed.connect(func() -> void: _shake = 1.0)
 	run.rider.landed.connect(func(impact: float, _seconds: float) -> void:
@@ -103,7 +125,60 @@ func _process(delta: float) -> void:
 	h_offset = _shift.x * _home
 	v_offset = _shift.y * _home
 	var wanted: float = lerpf(run.tuning.fov_min, run.tuning.fov_max, run.pace) - 14.0 * (1.0 - run.slow.scale) + 7.0 * _kick - 14.0 * _home
-	fov = lerpf(fov, wanted, 1.0 - exp(-5.0 * delta))
+	_fov = lerpf(_fov, wanted, 1.0 - exp(-5.0 * delta))
+	fov = _fov
+	_show_fright(delta)
+
+
+## 1 on an upright phone, 0 on a wide screen.
+func _tallness() -> float:
+	var screen: Vector2 = get_viewport().get_visible_rect().size
+	return 1.0 - smoothstep(0.6, 1.2, screen.x / maxf(screen.y, 1.0))
+
+
+## Swings round to the rider who looks back at the avalanche or up at the sky, and behind the rider again.
+func _show_fright(delta: float) -> void:
+	var part: float = run.avalanche.fright_part()
+	var wants: bool = run.avalanche.is_fright() and part > WIDE_FROM and part < BACK_FROM and not Settings.calm
+	var goal: Array[float] = WIDE_SHOT if part < FACE_FROM else FACE_SHOT
+	var share_rate: float = 8.0
+	var rate: float = 9.0
+	if run.wonder.is_on() and not run.avalanche.is_on():
+		part = run.wonder.part()
+		wants = part > SKY_FROM and part < Wonder.BACK and not Settings.calm
+		goal = SKY_SHOT if part < AWE_FROM else AWE_SHOT
+		share_rate = 6.0
+		rate = 4.2
+		if _shot_part.value < 0.001:
+			for i: int in _shot.size():
+				_shot[i] = SoftValue.new(SKY_SHOT[i])
+	_shot_part.follow(1.0 if wants else 0.0, share_rate, delta)
+	if wants:
+		for i: int in _shot.size():
+			_shot[i].follow(goal[i], rate, delta)
+	var share: float = _shot_part.value
+	if share < 0.0005:
+		return
+	var middle: Vector3 = Vector3(run.view_x, run.view_y, 0.0)
+	var from: Vector3 = position - middle
+	var aim: Vector3 = position - basis.z * 15.0
+	var roll: float = rotation.z
+	# A tall screen shows little to the sides, so there the camera stays further away, and the snow comes from right
+	# behind the rider.
+	var tall: float = _tallness()
+	var far: float = _shot[1].value * (1.0 + 0.30 * tall)
+	# From ahead, the camera looks back along the valley, which winds.
+	var back: float = atan2(run.terrain.path_x(run.view_distance - 50.0) - run.view_x, 50.0) * smoothstep(60.0, 140.0, _shot[0].value)
+	var turn: float = atan2(from.x, from.z) * (1.0 - share) + (deg_to_rad(_shot[0].value * (1.0 + 0.17 * tall)) + back) * share
+	far = lerpf(Vector2(from.x, from.z).length(), far, share)
+	var place: Vector3 = middle + Vector3(sin(turn) * far, lerpf(from.y, _shot[2].value, share), cos(turn) * far)
+	place.y = maxf(place.y, run.terrain.height(place.x, run.view_distance - place.z) + 0.9)
+	# The snow comes from uphill, so look up with the slope.
+	var uphill: float = run.terrain.height(run.view_x, run.view_distance - 40.0) - run.terrain.height(run.view_x, run.view_distance)
+	var look: Vector3 = middle + Vector3(0.0, _shot[3].value + uphill * _shot[4].value / 40.0, _shot[4].value * (1.0 - 0.7 * tall))
+	look_at_from_position(place, aim.lerp(look, share))
+	rotate_object_local(Vector3.BACK, roll * (1.0 - share))
+	fov = lerpf(fov, _shot[5].value, share)
 
 
 ## Metres that the rider may be away from the middle of the screen.

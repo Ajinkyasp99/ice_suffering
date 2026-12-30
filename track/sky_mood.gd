@@ -5,7 +5,6 @@ extends RefCounted
 const EVERY: float = 1500.0
 ## The change from one to the next is spread over this many metres.
 const BLEND: float = 260.0
-const NAMES: Array[String] = ["Day", "Evening", "Night", "Storm"]
 ## Every colour on the screen is multiplied by this.
 const TINTS: Array[Color] = [Color(1, 1, 1), Color(1.0, 0.82, 0.78), Color(0.40, 0.50, 0.82), Color(0.74, 0.80, 0.86)]
 
@@ -13,6 +12,8 @@ var tint: Color = Color.WHITE
 ## 0 to 1.
 var night: float = 0.0
 var storm: float = 0.0
+## How strong the northern lights are, 0 to 1.
+var aurora: float = 0.0
 
 
 static func index_at(distance: float) -> int:

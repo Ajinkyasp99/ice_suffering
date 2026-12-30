@@ -5,9 +5,6 @@ extends Control
 
 signal pause_pressed
 
-const SIGN_TEXT: Dictionary[StringName, String] = {
-	&"jump": "Jump ahead", &"left": "Turn left", &"right": "Turn right", &"drop": "Steep valley",
-}
 ## From this far before the best distance, a tag counts down.
 const BEST_NEAR: float = 500.0
 ## The ghost has a tag up to this many metres away. New numbers come a few times a second, so that they can be read.
@@ -46,6 +43,8 @@ var _note_left: float = 0.0
 var _loud_left: float = 0.0
 var _coin_bounce: float = 0.0
 var _brake_taught: bool = false
+var _numbers: Dictionary[Label, int] = {}
+var _flip_taught: bool = false
 
 
 func _ready() -> void:
@@ -73,14 +72,14 @@ static func warm_up(parent: Control) -> void:
 	if _warm:
 		return
 	_warm = true
-	var letters: String = "0123456789.,!+/ mkhs" + "".join(SIGN_TEXT.values()) + "Boost!Fly!Back flip!Front flips!New best!Goal done!Close call Shield brokenMagnetEscaped!Swipe up or down to flipPull down to slow downJetpackin the airAvalanche behindRush"
+	var letters: String = "0123456789.,!+/ mkhsSwipe up or down to flipPull down to slow downJetpackAvalanche behindRush"
 	var box: Control = Control.new()
 	box.modulate.a = 0.012
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for size_: float in [DISTANCE_SIZE, NOTE_SIZE, SMALL_SIZE]:
 		box.add_child(UiKit.outlined(letters, size_))
-	box.add_child(UiKit.outlined("Rush!Avalanche!New best!", LOUD_SIZE))
-	box.add_child(UiKit.outlined("Coins count doubleStay on the iceGo further", 22))
+	box.add_child(UiKit.outlined("Avalanche!New best!", LOUD_SIZE))
+	box.add_child(UiKit.outlined("Stay on the iceGo further", 22))
 	box.add_child(UiKit.label("0123456789 Best in mMagnetShield1 hitsGhost ahead behind Last beside you", 16, Color.WHITE))
 	parent.add_child(box)
 	parent.get_tree().create_timer(0.3).timeout.connect(box.queue_free)
@@ -193,49 +192,48 @@ func _line(size_: float, colour: Color, top: float) -> Label:
 
 func _connect() -> void:
 	run.coins.collected.connect(func(_slot: int) -> void: _coin_bounce = 1.0)
-	run.boosted.connect(func() -> void: _say("Boost!"))
-	run.rider.jet_started.connect(func() -> void: _say("Fly!"))
-	run.sign_reached.connect(func(kind: StringName) -> void: _say(SIGN_TEXT[kind]))
-	run.flips.scored.connect(func(way: int, chain: int) -> void:
-		_say(("Back flip!" if way > 0 else "Front flip!") if chain == 1 else "%d flips!" % chain))
-	run.close_call.connect(func(_count: int) -> void:
-		_say("Close call +%d" % Earnings.for_close_calls(run.tuning, 1, Profile.shared().strength(&"income"))))
-	run.rush.started.connect(func() -> void: _shout("Rush!", "Coins count double"))
-	run.avalanche.started.connect(func() -> void: _shout("Avalanche!", "Stay on the ice"))
-	run.avalanche.escaped.connect(func() -> void:
-		_say("Escaped! +%d" % Earnings.for_escapes(run.tuning, 1, Profile.shared().strength(&"income"))))
-	run.powers.taken.connect(func(kind: StringName) -> void: _say("Magnet!" if kind == &"magnet" else "Shield!"))
-	run.powers.shield_broken.connect(func() -> void: _say("Shield broken"))
-	run.best_beaten.connect(func() -> void: _shout("New best!", "Go further"))
-	run.goal_reached.connect(func(goal: Goals.Goal) -> void: _say("Goal done! +%d" % goal.pay()))
+	# Words only where they help: a danger, a new best, and how to play in the very first run. Everything else shows by
+	# itself, and the owner wants the picture free.
+	run.avalanche.started.connect(func() -> void:
+		# An older note, like how to brake, must not come back after it.
+		_note_left = 0.0
+		_shout("Avalanche!", "Stay on the ice"))
+	run.best_beaten.connect(func() -> void:
+		if not run.wonder.is_on():
+			_shout("New best!", "Go further"))
 	run.ramp_jumped.connect(func() -> void:
-		# Teach the flips until the player has done a few runs.
-		if Profile.shared().runs < 6:
+		if Profile.shared().runs < 1 and not _flip_taught:
+			_flip_taught = true
 			_say("Swipe up or down to flip" if UiKit.is_phone() else "Up or Down to flip"))
 	run.rider.landed.connect(func(_impact: float, seconds: float) -> void:
-		# Teach the brake once in each of the first runs.
-		if seconds > 0.4 and not _brake_taught and _note_left < 0.4 and Profile.shared().runs < 6:
+		if run.avalanche.is_fright() or run.wonder.is_on() or run.avalanche.is_on():
+			return
+		if seconds > 0.4 and not _brake_taught and _note_left < 0.4 and Profile.shared().runs < 1:
 			_brake_taught = true
-			_say("Pull down to slow down" if UiKit.is_phone() else "Hold S or Down to slow down")
-		elif seconds > 1.0 and _note_left < 0.4:
-			_say("%.1f s in the air" % seconds))
+			_say("Pull down to slow down" if UiKit.is_phone() else "Hold S or Down to slow down"))
 
 
 func _process(delta: float) -> void:
 	_shown_speed = lerpf(_shown_speed, run.rider.forward_speed, 1.0 - exp(-8.0 * delta))
-	_distance.text = "%s m" % UiKit.number(int(run.view_distance))
-	_speed.text = "%d km/h" % roundi(_shown_speed * 3.6)
-	_coins.text = str(run.coins.taken)
-	_coin_bounce = move_toward(_coin_bounce, 0.0, delta / 0.2)
-	_coins.pivot_offset = _coins.size * 0.5
-	_coins.scale = Vector2.ONE * (1.0 + 0.35 * _coin_bounce)
+	if _is_new(_distance, int(run.view_distance)):
+		_distance.text = "%s m" % UiKit.number(int(run.view_distance))
+	if _is_new(_speed, roundi(_shown_speed * 3.6)):
+		_speed.text = "%d km/h" % roundi(_shown_speed * 3.6)
+	if _is_new(_coins, run.coins.taken):
+		_coins.text = str(run.coins.taken)
+	if _coin_bounce > 0.0:
+		_coin_bounce = move_toward(_coin_bounce, 0.0, delta / 0.2)
+		_coins.pivot_offset = _coins.size * 0.5
+		_coins.scale = Vector2.ONE * (1.0 + 0.35 * _coin_bounce)
 	_show_meter()
 	var to_best: float = run.best - run.view_distance
 	_best_tag.visible = run.best > 60 and to_best > 0.0 and to_best < BEST_NEAR
-	_best_text.text = "Best in %d m" % (ceili(to_best / 10.0) * 10)
+	if _best_tag.visible and _is_new(_best_text, ceili(to_best / 10.0)):
+		_best_text.text = "Best in %d m" % (ceili(to_best / 10.0) * 10)
 	_show_ghost(delta)
 	_magnet.visible = run.powers.magnet_left > 0.0
-	_magnet_text.text = "Magnet %d s" % ceili(run.powers.magnet_left)
+	if _magnet.visible and _is_new(_magnet_text, ceili(run.powers.magnet_left)):
+		_magnet_text.text = "Magnet %d s" % ceili(run.powers.magnet_left)
 	_shield.visible = run.powers.shield
 	# A small message waits until a big one is gone.
 	if _loud_left <= 0.0:
@@ -249,6 +247,15 @@ func _process(delta: float) -> void:
 	_glow.size = get_viewport_rect().size
 	if _debug.visible:
 		_debug.text = "%d fps  %d%%" % [Engine.get_frames_per_second(), roundi(get_viewport().scaling_3d_scale * 100.0)]
+
+
+## True when a label has to show another number than before. Building texts in every picture costs more than all the
+## rest here.
+func _is_new(label: Label, number: int) -> bool:
+	if _numbers.get(label, -1) == number:
+		return false
+	_numbers[label] = number
+	return true
 
 
 ## How far the ghost is away. It has no tag any more when its ride is over.
@@ -272,7 +279,7 @@ func _show_meter() -> void:
 	if run.rider.jet_left > 0.0:
 		_set_meter(run.rider.jet_left / run.tuning.jet_seconds, UiKit.SKY, "Jetpack %d s" % ceili(run.rider.jet_left))
 	elif run.avalanche.is_on():
-		_set_meter(run.avalanche.gap / Avalanche.MOST_GAP, UiKit.SNOW, "Avalanche %d m behind" % maxi(0, roundi(run.avalanche.gap)))
+		_set_meter(minf(run.avalanche.gap / Avalanche.START_GAP, 1.0), UiKit.SNOW, "Avalanche %d m behind" % maxi(0, roundi(run.avalanche.gap)))
 	elif run.rush.is_on():
 		_set_meter(run.rush.left / Rush.SECONDS, UiKit.ORANGE, "Rush %d s" % ceili(run.rush.left))
 	else:

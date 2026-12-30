@@ -16,13 +16,34 @@ float spark(vec2 at) {
 	return step(0.80, seed) * smoothstep(0.10, 0.02, length(off)) * (0.6 + 0.4 * sin(TIME * 2.0 + seed * 90.0));
 }
 
-vec3 northern_lights(vec3 d) {
-	float angle = atan(d.x, -d.z);
-	float fold = 0.07 * sin(angle * 4.0 + TIME * 0.25) + 0.04 * sin(angle * 9.0 - TIME * 0.4);
-	float curtain = smoothstep(0.10 + fold, 0.17 + fold, d.y) * (1.0 - smoothstep(0.20 + fold, 0.62 + fold, d.y));
-	float rays = 0.55 + 0.45 * sin(angle * 38.0 + 5.0 * sin(angle * 7.0 + TIME * 0.5));
-	vec3 colour = mix(vec3(0.12, 0.85, 0.48), vec3(0.45, 0.22, 0.85), smoothstep(0.18, 0.55, d.y - fold));
-	return colour * curtain * rays * 0.75;
+// Folded curtains of light, cut into flat layers one over the other. Green below, violet at the top. When the rider
+// looks at them, one moves over the middle of the valley, wide and bright, from the sky ahead to the one behind.
+vec3 northern_lights(vec3 d, vec2 at) {
+	if (d.y < 0.03) {
+		return vec3(0.0);
+	}
+	const int LAYERS = 14;
+	vec3 sum = vec3(0.0);
+	float t = TIME * 0.16;
+	// Noise from the place on the screen hides the steps between the layers.
+	float grain = fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715)))) - 0.5;
+	grain *= 0.5;
+	for (int i = 0; i < LAYERS; i++) {
+		float h = (float(i) + grain) / float(LAYERS - 1);
+		vec2 p = d.xz / (d.y + 0.16) * (0.62 + 0.30 * h) + vec2(mix(0.4, 0.13, mood_aurora), 0.0);
+		p += mix(0.34, 0.16, mood_aurora) * vec2(sin(p.y * 1.7 + t), sin(p.x * 1.4 - t * 0.8)) + 0.13 * sin(p.yx * 4.3 + vec2(t * 1.9, -t * 1.6));
+		float bend = p.x * 1.75 + p.y * mix(0.35, 0.04, mood_aurora);
+		float line = pow(1.0 - abs(sin(bend)), mix(4.5, 2.6, mood_aurora));
+		float along = p.y * 3.0 + p.x * 0.8;
+		float rays = 0.62 + 0.24 * sin(along * 9.0 + 3.0 * sin(along * 2.3 + t)) + 0.14 * sin(along * 17.0 - t * 4.0);
+		float part = 0.35 + 0.65 * smoothstep(-0.5, 0.7, sin(along * 0.55 + t * 1.3 + floor(bend / PI + 0.5) * 2.0));
+		vec3 c = mix(vec3(0.10, 0.95, 0.42), vec3(0.06, 0.78, 0.58), smoothstep(0.15, 0.5, h));
+		c = mix(c, vec3(0.72, 0.20, 0.85), smoothstep(0.45, 1.0, h));
+		sum += c * line * rays * part * exp(-max(h, 0.0) * 2.1);
+	}
+	// Bright places keep their colour instead of turning white.
+	sum *= mix(1.0, 1.0 / (1.0 + 0.16 * max(sum.g, sum.b)), mood_aurora);
+	return sum * 0.9 * smoothstep(0.03, 0.13, d.y) * (0.16 + 0.44 * mood_aurora);
 }
 
 void vertex() {
@@ -45,7 +66,7 @@ void fragment() {
 	colour = mix(HAZE, colour, smoothstep(-0.02, 0.09, d.y)) * mood_tint;
 	if (mood_sky.x > 0.0) {
 		colour *= 1.0 - 0.45 * mood_sky.x * smoothstep(0.05, 0.5, d.y);
-		colour += mood_sky.x * (northern_lights(d) + spark(vec2(atan(d.x, -d.z) * 26.0, d.y * 30.0)) * smoothstep(0.15, 0.3, d.y));
+		colour += mood_sky.x * (northern_lights(d, FRAGCOORD.xy) + spark(vec2(atan(d.x, -d.z) * 26.0, d.y * 30.0)) * smoothstep(0.15, 0.3, d.y));
 	}
 	ALBEDO = SCREEN(colour);
 }

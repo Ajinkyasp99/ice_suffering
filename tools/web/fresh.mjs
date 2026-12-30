@@ -16,6 +16,16 @@ swap(`self.registration.navigationPreload.enable() : Promise.resolve();
 		.then((all) => { all.forEach((c) => c.navigate(c.url)); }));`);
 fs.writeFileSync(file, text);
 
+// The engine draws every picture into a hidden buffer, copies it to the page, and asks the graphics card two questions
+// for that, which stops the processor until they are answered. The browser then copies it once more. This game draws
+// each picture whole and in one go, so it can draw straight to the page.
+const engine = path.join(path.dirname(file), 'index.js');
+const script = fs.readFileSync(engine, 'utf8');
+const hidden = 'if(contextAttributes.explicitSwapControl&&!contextAttributes.renderViaOffscreenBackBuffer){contextAttributes.renderViaOffscreenBackBuffer=true}';
+const direct = 'contextAttributes.renderViaOffscreenBackBuffer=false;';
+if (script.includes(hidden)) fs.writeFileSync(engine, script.replace(hidden, direct));
+else if (!script.includes(direct)) { console.error('The engine sets up its canvas in a new way: check tools/web/fresh.mjs'); process.exit(1); }
+
 // The frame pacer has to run before the engine asks for its first frame.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

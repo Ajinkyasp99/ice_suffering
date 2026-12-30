@@ -48,7 +48,7 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 			wobble = rng.randfn(0.0, lerpf(3.2, 1.0, skill))
 		if ticks % 5 == 0:
 			goal = _choose(rider, terrain, coins, near, lerpf(0.55, 1.7, skill)) + wobble
-		rider.steer = clampf((goal - rider.x) / 5.0, -1.0, 1.0)
+		rider.steer = avalanche.guide(rider) if avalanche.is_fright() else clampf((goal - rider.x) / 5.0, -1.0, 1.0)
 		rider.step(1.0 / 60.0)
 		if jets.step(rider):
 			flights += 1
@@ -64,7 +64,7 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 			if near[i].z - near_kind[i].front() < rider.distance:
 				var gap: float = near_kind[i].gap(near[i], rider.x, rider.y)
 				if gap < 0.0:
-					if not powers.take_hit():
+					if not avalanche.is_safe() and not powers.take_hit():
 						rider.crash()
 				elif gap < ObstacleLayout.CLOSE:
 					close += 1
@@ -93,7 +93,7 @@ static func _choose(rider: SlopeRider, terrain: SlopeTerrain, coins: CoinLine, n
 	var best: float = path
 	var least: float = INF
 	for step: int in 15:
-		var x: float = -21.0 + step * 3.0
+		var x: float = path + (step - 7) * 2.0
 		var cost: float = absf(x - path) * 0.12 + absf(x - rider.x) * 0.10
 		for item: Vector4 in near:
 			var time: float = (item.z - rider.distance) / maxf(rider.forward_speed, 10.0)
@@ -105,7 +105,7 @@ static func _choose(rider: SlopeRider, terrain: SlopeTerrain, coins: CoinLine, n
 	return best
 
 
-## The sideways position of the nearest tree, rock or crystal ahead. Used to crash on purpose.
+## The sideways position of the nearest tree or stone ahead. Used to crash on purpose.
 static func next_obstacle(scenery: Scenery, rider: SlopeRider) -> float:
 	var best: float = INF
 	var goal: float = rider.x
@@ -115,7 +115,7 @@ static func next_obstacle(scenery: Scenery, rider: SlopeRider) -> float:
 		for spot: Vector4 in kind.place:
 			var ahead: float = spot.z - rider.distance
 			# Only those that can still be reached by steering.
-			if absf(spot.x) < 25.0 and ahead > absf(spot.x - rider.x) * 1.6 and ahead < best:
+			if absf(spot.x - rider.x) < 20.0 and ahead > absf(spot.x - rider.x) * 1.6 and ahead < best:
 				best = ahead
 				goal = spot.x
 	return goal

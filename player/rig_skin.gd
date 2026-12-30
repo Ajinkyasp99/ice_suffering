@@ -13,6 +13,8 @@ var _parents: PackedInt32Array
 var _to_bone: Array[Transform3D] = []
 var _now: Array[Transform3D] = []
 var _skeleton: RID
+## Joints that are not in the scene tree.
+var _loose: Array[Node3D] = []
 
 
 func _init(from: CharacterMesh, material: Material) -> void:
@@ -53,6 +55,19 @@ func show_pose() -> void:
 		RenderingServer.skeleton_bone_set_transform(_skeleton, i, _now[i] * _to_bone[i])
 
 
+## Takes the joints out of the scene tree, for a figure that carries nothing. The engine then no longer goes through all
+## of them each time the figure moves. Set "live" to false, too.
+func loosen() -> void:
+	for i: int in _order.size():
+		if _parents[i] < 0:
+			remove_child(_order[i])
+			_loose.append(_order[i])
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE and _skeleton.is_valid():
+	if what != NOTIFICATION_PREDELETE:
+		return
+	if _skeleton.is_valid():
 		RenderingServer.free_rid(_skeleton)
+	for joint: Node3D in _loose:
+		joint.free()

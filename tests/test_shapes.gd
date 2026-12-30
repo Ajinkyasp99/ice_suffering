@@ -34,7 +34,7 @@ func test_every_character_has_a_whole_model() -> void:
 		check(model != null, "%s has a model, see tools/bake_characters.sh" % character.id)
 		if model == null:
 			continue
-		for name: String in ["body", "head", "eyes", "arm_l", "fore_l", "hand_l", "arm_r", "fore_r", "hand_r", "leg_l", "shin_l", "foot_l", "leg_r", "shin_r", "foot_r", "scarf_0"]:
+		for name: String in ["body", "head", "eyes", "arm_l", "fore_l", "hand_l", "arm_r", "fore_r", "hand_r", "leg_l", "shin_l", "foot_l", "leg_r", "shin_r", "foot_r", "scarf_0", "eye_l", "eye_r"]:
 			check(model.bones.has(StringName(name)), "%s has the bone %s" % [character.id, name])
 		var arrays: Array = model.mesh.surface_get_arrays(0)
 		var faces: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -45,3 +45,20 @@ func test_every_character_has_a_whole_model() -> void:
 			if absf(weights[i] + weights[i + 1] + weights[i + 2] + weights[i + 3] - 1.0) > 0.01:
 				loose += 1
 		check_equal(loose, 0, "%s: points that no bone holds" % character.id)
+
+
+func test_items_are_baked_and_light_enough() -> void:
+	# About 130 coins and seven signs can be out at once, the others alone or in small numbers.
+	var limits: Dictionary[String, int] = {"coin": 200, "flag": 600, "sign_jump": 2200, "sign_left": 2200, "sign_right": 2200, "sign_drop": 2200, "gate_start": 1800, "gate_best": 1800,
+		"jet": 1500, "flame": 100, "magnet": 1500, "shield": 1500, "ring_jet": 1200, "ring_magnet": 1200, "ring_shield": 1200}
+	for title: String in limits:
+		var mesh: ArrayMesh = load("res://items/models/%s.res" % title) as ArrayMesh
+		check(mesh != null, "%s has a model, see tools/bake_items.sh" % title)
+		if mesh == null:
+			continue
+		var arrays: Array = mesh.surface_get_arrays(0)
+		var triangles: int = (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+		check(triangles > 0 and triangles <= limits[title], "%s has %d triangles" % [title, triangles])
+		check((arrays[Mesh.ARRAY_TEX_UV] as PackedVector2Array).size() == (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size(), "%s knows where it shines and blows" % title)
+		if title.begins_with("sign") or title.begins_with("gate") or title == "flag":
+			check(mesh.get_aabb().position.y <= -1.0, "%s goes deep enough into steep snow" % title)
