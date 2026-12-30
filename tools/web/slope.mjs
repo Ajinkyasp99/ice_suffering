@@ -47,7 +47,7 @@ if (device === 'tree' || device === 'stone') {
     const free = (o) => !(near[`${o}d`] < near[`${device}d`] + 8 && Math.abs(near[o] - near[device]) < 9);
     if (!(aim > (state.d ?? 0))) {
       aim = 0; goal = state.path ?? 0;
-      if (near[device] !== undefined && near[`${device}d`] - (state.d ?? 0) < 90 && free(other) && free('crystal')) { aim = near[`${device}d`]; goal = near[device]; }
+      if (near[device] !== undefined && near[`${device}d`] - (state.d ?? 0) < 90 && free(other) && free('boulder')) { aim = near[`${device}d`]; goal = near[device]; }
     }
     const off = goal - (state.x ?? 0) - (state.steer ?? 0) * 2.5;
     const want = off > 0.7 ? 'ArrowRight' : off < -0.7 ? 'ArrowLeft' : '';

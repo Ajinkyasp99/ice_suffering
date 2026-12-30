@@ -22,6 +22,8 @@ void fragment() {
 	lit += vec3(0.10, 0.14, 0.18) * max(-n.y, 0.0);
 	// Fur and cloth glow a little where light turns into shade.
 	lit += vec3(0.13, 0.04, 0.01) * light * (1.0 - light) * 4.0 * (1.0 - paint.a) * (1.0 - 0.9 * min(paint.r, min(paint.g, paint.b)));
+	// The northern lights shine down on everybody.
+	lit += vec3(0.05, 0.42, 0.27) * mood_sky.x * mood_aurora * (0.25 + 0.75 * max(n.y, 0.0));
 	vec3 colour = paint.rgb * lit;
 	float edge = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	colour += mix(vec3(0.42, 0.66, 1.0), vec3(1.0, 0.98, 0.94), light) * edge * edge * edge * 0.26;

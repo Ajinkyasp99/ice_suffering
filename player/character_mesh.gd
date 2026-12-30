@@ -10,3 +10,7 @@ extends Resource
 @export var places: PackedVector3Array = []
 ## From each bone to its far end.
 @export var ends: PackedVector3Array = []
+## How the goggles fit, see player/goggles.gd: the radius of the strap all the way round, first on the forehead and then
+## over the eyes, and how far in front of the middle of the head the glasses sit in these two places.
+@export var strap: PackedFloat32Array = []
+@export var glasses: Vector2 = Vector2.ZERO

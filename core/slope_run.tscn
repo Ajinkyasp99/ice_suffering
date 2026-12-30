@@ -21,6 +21,8 @@
 [ext_resource type="Script" path="res://track/avalanche_view.gd" id="avalanche"]
 [ext_resource type="Script" path="res://audio/ride_sound.gd" id="sound"]
 [ext_resource type="Script" path="res://player/ghost_view.gd" id="ghost"]
+[ext_resource type="Script" path="res://mountain/life_view.gd" id="life"]
+[ext_resource type="Script" path="res://track/route_view.gd" id="route"]
 [ext_resource type="Resource" path="res://data/slope_tuning.tres" id="tuning"]
 
 [sub_resource type="Environment" id="env"]
@@ -61,6 +63,14 @@ run = NodePath("..")
 
 [node name="Scenery" type="Node3D" parent="." node_paths=PackedStringArray("run")]
 script = ExtResource("scenery")
+run = NodePath("..")
+
+[node name="Route" type="Node3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("route")
+run = NodePath("..")
+
+[node name="Life" type="Node3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("life")
 run = NodePath("..")
 
 [node name="Coins" type="MultiMeshInstance3D" parent="." node_paths=PackedStringArray("run")]

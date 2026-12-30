@@ -392,7 +392,11 @@ func _on_state() -> void:
 
 func _on_finished(summary: Dictionary) -> void:
 	# Leave time to watch the wipeout.
-	await get_tree().create_timer(1.9 if summary["crashed"] else 0.5).timeout
+	var wait: float = 1.9 if summary["crashed"] else 0.5
+	if summary["crashed"] and run.avalanche.is_on():
+		# The avalanche is still on its way to the fallen rider.
+		wait = 3.0
+	await get_tree().create_timer(wait).timeout
 	if _leaving:
 		return
 	_shown_coins = _profile.coins - summary["total"]

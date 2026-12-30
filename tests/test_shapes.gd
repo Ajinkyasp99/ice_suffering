@@ -34,7 +34,7 @@ func test_every_character_has_a_whole_model() -> void:
 		check(model != null, "%s has a model, see tools/bake_characters.sh" % character.id)
 		if model == null:
 			continue
-		for name: String in ["body", "head", "eyes", "arm_l", "fore_l", "hand_l", "arm_r", "fore_r", "hand_r", "leg_l", "shin_l", "foot_l", "leg_r", "shin_r", "foot_r", "scarf_0"]:
+		for name: String in ["body", "head", "eyes", "arm_l", "fore_l", "hand_l", "arm_r", "fore_r", "hand_r", "leg_l", "shin_l", "foot_l", "leg_r", "shin_r", "foot_r", "scarf_0", "eye_l", "eye_r"]:
 			check(model.bones.has(StringName(name)), "%s has the bone %s" % [character.id, name])
 		var arrays: Array = model.mesh.surface_get_arrays(0)
 		var faces: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]

@@ -13,6 +13,8 @@ var tint: Color = Color.WHITE
 ## 0 to 1.
 var night: float = 0.0
 var storm: float = 0.0
+## How strong the northern lights are, 0 to 1.
+var aurora: float = 0.0
 
 
 static func index_at(distance: float) -> int:

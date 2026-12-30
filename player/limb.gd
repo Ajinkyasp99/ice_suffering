@@ -10,8 +10,13 @@ var lower: Node3D
 ## The hand or the foot.
 var end: Node3D
 
+## 1 is the real length. A little more helps a short arm to reach the top of the head.
+var stretch: float = 1.0
+
 var _upper_length: float
 var _lower_length: float
+var _lower_place: Vector3
+var _end_place: Vector3
 var _rest: Basis
 
 
@@ -22,11 +27,13 @@ func _init(upper_: Node3D, lower_: Node3D, end_: Node3D, bend: Vector3) -> void:
 	end = end_
 	_upper_length = lower.position.length()
 	_lower_length = end.position.length()
+	_lower_place = lower.position
+	_end_place = end.position
 	_rest = _frame(lower.position.normalized(), bend)
 
 
 func length() -> float:
-	return _upper_length + _lower_length
+	return (_upper_length + _lower_length) * stretch
 
 
 ## Where the hand or foot is now, in the space of the body.
@@ -37,11 +44,15 @@ func foot() -> Vector3:
 ## Reaches for a place, given like everything here in the space of the body. The joint points towards "bend".
 func reach(target: Vector3, bend: Vector3, turn: Basis = Basis.IDENTITY, turn_share: float = 0.0) -> void:
 	var way: Vector3 = target - upper.position
-	var far: float = clampf(way.length(), absf(_upper_length - _lower_length) + 0.02, length() * STRETCH)
+	var one: float = _upper_length * stretch
+	var two: float = _lower_length * stretch
+	lower.position = _lower_place * stretch
+	end.position = _end_place * stretch
+	var far: float = clampf(way.length(), absf(one - two) + 0.02, length() * STRETCH)
 	way = way.normalized() if way.length() > 0.001 else Vector3.DOWN
-	var share: float = clampf((_upper_length * _upper_length + far * far - _lower_length * _lower_length) / (2.0 * _upper_length * far), -1.0, 1.0)
+	var share: float = clampf((one * one + far * far - two * two) / (2.0 * one * far), -1.0, 1.0)
 	var out: Vector3 = _across(way, bend)
-	var joint: Vector3 = (way * share + out * sqrt(1.0 - share * share)) * _upper_length
+	var joint: Vector3 = (way * share + out * sqrt(1.0 - share * share)) * one
 	var first: Basis = _frame(joint.normalized(), out) * _rest.transposed()
 	var second: Basis = _frame((way * far - joint).normalized(), out) * _rest.transposed()
 	upper.basis = first

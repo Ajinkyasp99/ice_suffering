@@ -34,6 +34,8 @@ var jet_left: float = 0.0
 var glide: float = 1.0
 ## Extra cruising speed in m/s, from Rush.
 var extra_speed: float = 0.0
+## Faster by this share, also at the top speed, while running from an avalanche.
+var hurry: float = 0.0
 ## Input: -1 full left to 1 full right.
 var steer: float = 0.0
 var diving: bool = false
@@ -108,16 +110,20 @@ func is_pushing() -> bool:
 ## The speed that the ride always returns to. It only ever grows during a run, apart from the player's own pushing.
 func cruise() -> float:
 	_ice_part = lerpf(_ice_part, on_ice, 0.03) if grounded else _ice_part
-	return minf(plain_cruise() + _tuning.ice_speed * _ice_part + extra_speed + effort, _tuning.speed_cap)
+	return minf(plain_cruise() * (1.0 + hurry) + _tuning.ice_speed * _ice_part + extra_speed + effort, top_speed())
 
 
-## The cruising speed on snow, with no help from ice or Rush.
+func top_speed() -> float:
+	return _tuning.speed_cap * (1.0 + hurry)
+
+
+## The cruising speed on snow, with no help from ice, Rush or fear.
 func plain_cruise() -> float:
 	return lerpf(_tuning.cruise_speed, _tuning.cruise_speed_late, smoothstep(0.0, _tuning.grow_seconds, elapsed)) * _power
 
 
 func boost() -> void:
-	forward_speed = minf(forward_speed + _tuning.pad_boost, _tuning.speed_cap)
+	forward_speed = minf(forward_speed + _tuning.pad_boost, top_speed())
 
 
 func start_jet() -> void:
@@ -192,7 +198,7 @@ func _step_speed(delta: float) -> void:
 	var goal: float = cruise()
 	# A push adds its speed at once, also when a hill has made the ride faster than cruising. Tapping again and again
 	# cannot pile it up, because it stops one push above the cruising speed.
-	forward_speed = minf(forward_speed + gained, maxf(forward_speed, minf(goal + _tuning.push_speed, _tuning.speed_cap)))
+	forward_speed = minf(forward_speed + gained, maxf(forward_speed, minf(goal + _tuning.push_speed, top_speed())))
 	if brake > 0.0:
 		_start_left = 0.0
 		if forward_speed < _tuning.brake_speed:
@@ -211,7 +217,7 @@ func _step_speed(delta: float) -> void:
 		forward_speed = lerpf(forward_speed, goal, 1.0 - exp(-delta / (_tuning.fade_seconds * glide)))
 	if grounded:
 		forward_speed += maxf(0.0, -_terrain.slope_forward(x, distance)) * _tuning.downhill_pull * delta
-	forward_speed = minf(forward_speed, _tuning.speed_cap)
+	forward_speed = minf(forward_speed, top_speed())
 
 
 func _step_side(delta: float) -> void:
@@ -221,8 +227,9 @@ func _step_side(delta: float) -> void:
 	var reach: float = _tuning.side_speed * smoothstep(0.0, 13.0, forward_speed)
 	var wanted: float = clampf(steer, -1.0, 1.0) * reach
 	# The banks at the edges push back, so the rider curves away from them.
-	var over: float = maxf(0.0, absf(x) - SlopeTerrain.HALF_WIDTH + 3.0)
-	wanted -= signf(x) * over * 5.0
+	var off: float = _terrain.off_middle(x, distance)
+	var over: float = maxf(0.0, absf(off) - Route.width(distance) + 3.0)
+	wanted -= signf(off) * over * 6.0
 	_push = lerpf(_push, (wanted - side_velocity) / _answer, 1.0 - exp(-delta / _tuning.steer_ease))
 	side_velocity += _push * delta
 	x += side_velocity * delta

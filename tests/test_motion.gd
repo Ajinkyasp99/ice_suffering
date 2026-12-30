@@ -266,3 +266,59 @@ func test_a_soft_value_starts_slowly_and_never_swings_past() -> void:
 		for tick: int in rate / 2:
 			most = maxf(most, soft.follow(1.0, 16.0, 1.0 / rate))
 		check(most <= 1.0001 and soft.value > 0.98, "%d pictures a second: it arrives (%.3f)" % [rate, soft.value])
+
+
+## Runs through a whole avalanche and gives every value of the fright at every step: [seconds, fright, wall is on].
+func _live_through_an_avalanche(seen: Callable) -> void:
+	var terrain: SlopeTerrain = SlopeTerrain.new(2)
+	var rider: SlopeRider = SlopeRider.new(load("res://data/slope_tuning.tres") as Tuning, terrain)
+	var wall: Avalanche = Avalanche.new(terrain)
+	var fright: Fright = Fright.new()
+	rider.distance = wall.next_start() - 5.0
+	while not wall.is_on():
+		rider.distance += 0.5
+		rider.x = terrain.path_x(rider.distance)
+		wall.step(TICK, rider)
+	var time: float = 0.0
+	while time < Avalanche.FRIGHT + Avalanche.SECONDS + 6.0:
+		rider.forward_speed = rider.plain_cruise() * (1.0 + rider.hurry) + 6.0
+		wall.step(TICK, rider)
+		fright.step(TICK, wall)
+		time += TICK
+		seen.call(time, fright, wall)
+
+
+func test_the_fright_goes_in_the_right_order() -> void:
+	var first: Dictionary[String, float] = {}
+	var over: Array[float] = []
+	_live_through_an_avalanche(func(time: float, fright: Fright, wall: Avalanche) -> void:
+		var values: Dictionary[String, float] = {"hear": fright.hear, "look": fright.look, "panic": fright.panic, "grab": fright.grab, "worn": fright.worn, "hurry": 0.0 if wall.is_fright() else 1.0}
+		for name: String in values:
+			if values[name] > 0.5 and not first.has(name):
+				first[name] = time
+		if not wall.is_on():
+			over.assign([fright.look, fright.fear, fright.panic, fright.grab, fright.worn, fright.pair]))
+	var order: Array[String] = ["hear", "look", "panic", "grab", "worn", "hurry"]
+	for i: int in order.size() - 1:
+		check(first.has(order[i]) and first.has(order[i + 1]) and first[order[i]] < first[order[i + 1]], "%s comes before %s: %s" % [order[i], order[i + 1], first])
+	check_equal(over, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0] as Array[float], "everything is as before when it is over")
+
+
+func test_the_fright_moves_without_jumps() -> void:
+	var before: Array[float] = []
+	var most: Array[float] = [0.0]
+	_live_through_an_avalanche(func(_time: float, fright: Fright, _wall: Avalanche) -> void:
+		var now: Array[float] = [fright.hear, fright.look, fright.fear, fright.panic, fright.grab, fright.worn, fright.pair]
+		for i: int in before.size():
+			most[0] = maxf(most[0], absf(now[i] - before[i]))
+		before.assign(now))
+	# About a tenth of a second of real time for the quickest move, which happens in slow motion.
+	check(most[0] < 0.17, "the biggest step in one frame is %.3f" % most[0])
+
+
+func test_the_goggles_stay_on_during_the_whole_chase() -> void:
+	var off: Array[int] = [0]
+	_live_through_an_avalanche(func(_time: float, fright: Fright, wall: Avalanche) -> void:
+		if wall.is_on() and not wall.is_fright() and fright.worn < 1.0:
+			off[0] += 1)
+	check_equal(off[0], 0, "frames of the chase without goggles")

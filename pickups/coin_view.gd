@@ -11,6 +11,9 @@ const SHADER: Shader = preload("res://vfx/shaders/coin.gdshader")
 
 var _anchor: float = 0.0
 var _pops: Dictionary[int, float] = {}
+var _material: ShaderMaterial = ShaderMaterial.new()
+## 1 while the camera looks at a frightened rider. Coins near the camera then make room.
+var _clear: float = 0.0
 
 
 func _ready() -> void:
@@ -20,10 +23,9 @@ func _ready() -> void:
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = kit.done()
 	multimesh.instance_count = CoinLine.COUNT + CoinLine.SKY
-	var material: ShaderMaterial = ShaderMaterial.new()
-	material.shader = SHADER
-	MoodLight.add(material)
-	material_override = material
+	_material.shader = SHADER
+	MoodLight.add(_material)
+	material_override = _material
 	custom_aabb = AABB(Vector3(-60, -120, -1200), Vector3(120, 240, 1300))
 	run.coins.collected.connect(func(slot: int) -> void: _pops[slot] = 0.0)
 	for slot: int in CoinLine.COUNT + CoinLine.SKY:
@@ -50,6 +52,10 @@ func _process(delta: float) -> void:
 		for slot: int in CoinLine.COUNT + CoinLine.SKY:
 			_write(slot, run.coins.spots[slot].w)
 	position.z = run.view_distance - _anchor
+	var clear: float = move_toward(_clear, float(run.avalanche.is_fright() and not Settings.calm), delta * 5.0)
+	if clear != _clear:
+		_clear = clear
+		_material.set_shader_parameter("clear", clear)
 	for slot: int in _pops.keys():
 		_pops[slot] += delta
 		var part: float = _pops[slot] / POP_SECONDS

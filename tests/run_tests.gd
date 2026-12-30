@@ -4,6 +4,8 @@ extends SceneTree
 
 
 func _initialize() -> void:
+	# Before the first picture nothing is in the world yet, and a camera cannot tell what it sees.
+	await process_frame
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var filter: String = args[0] if args.size() > 0 else ""
 	var only: String = args[1] if args.size() > 1 else ""

@@ -30,7 +30,7 @@ func test_ground_has_no_steps_except_jump_lips() -> void:
 		var jump: Vector3 = terrain.kicker(floori(s / SlopeTerrain.KICKER_CELL))
 		if s > jump.x + SlopeTerrain.KICKER_LENGTH - 1.0 and s < jump.x + SlopeTerrain.KICKER_LENGTH * 1.12 + 1.0:
 			continue
-		worst = maxf(worst, absf(terrain.height(3.0, s + 0.25) - terrain.height(3.0, s)))
+		worst = maxf(worst, absf(terrain.height(terrain.path_x(s) + 3.0, s + 0.25) - terrain.height(terrain.path_x(s) + 3.0, s)))
 	check(worst < 0.25, "largest step in 25 cm is %.3f m" % worst)
 
 
@@ -98,8 +98,8 @@ func test_cannot_leave_the_slope() -> void:
 		for i: int in 60 * 60:
 			rider.steer = side
 			_hold(rider, 64.0)
-			furthest = maxf(furthest, absf(rider.x))
-		check(furthest < SlopeTerrain.HALF_WIDTH + 6.0, "furthest from the middle: %.1f m" % furthest)
+			furthest = maxf(furthest, absf(rider.x - rider._terrain.path_x(rider.distance)) - Route.width(rider.distance))
+		check(furthest < 3.6, "furthest beyond the edge of the valley: %.1f m" % furthest)
 
 
 func test_dive_lands_sooner() -> void:
@@ -149,17 +149,19 @@ func test_obstacles_always_leave_a_way() -> void:
 		var from: int = 0
 		var narrowest: float = INF
 		for row: int in 800:
-			# The widest free lane across 24 m of slope.
+			# The widest free lane between the banks, over 24 m of the way.
 			var at: float = row * 10.0
+			var middle: float = terrain.path_x(at + 12.0)
+			var edge: float = Route.width(at + 12.0)
 			while from < items.size() and items[from].z < at:
 				from += 1
-			var walls: Array[Vector2] = [Vector2(-99.0, -24.0), Vector2(24.0, 99.0)]
+			var walls: Array[Vector2] = [Vector2(-99.0, middle - edge), Vector2(middle + edge, 99.0)]
 			var i: int = from
 			while i < items.size() and items[i].z < at + 24.0:
 				walls.append(Vector2(items[i].x - items[i].w, items[i].x + items[i].w))
 				i += 1
 			walls.sort()
-			var right: float = -24.0
+			var right: float = middle - edge
 			var widest: float = 0.0
 			for wall: Vector2 in walls:
 				widest = maxf(widest, wall.x - right)
@@ -558,8 +560,8 @@ func test_mountains_are_high() -> void:
 
 
 func test_the_drawn_mountains_match_the_rules() -> void:
-	var code: String = FileAccess.get_file_as_string("res://vfx/shaders/snow.gdshader")
-	check(code.contains("h += %.1f * sin(climb - %.2f * sin(climb));" % [SlopeTerrain.MOUNTAIN, SlopeTerrain.MOUNTAIN_LEAN]), "same height and lean in the shader")
+	var code: String = FileAccess.get_file_as_string("res://vfx/shaders/land.gdshaderinc")
+	check(code.contains("%.1f * sin(climb - %.2f * sin(climb));" % [SlopeTerrain.MOUNTAIN, SlopeTerrain.MOUNTAIN_LEAN]), "same height and lean in the shader")
 
 
 func test_slow_motion_eases_and_rests() -> void:
@@ -576,21 +578,12 @@ func test_slow_motion_eases_and_rests() -> void:
 
 
 func test_trees_and_stones_are_as_solid_as_they_look() -> void:
-	# The same shapes, in the same order, as in track/scenery.gd.
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = 11
-	var meshes: Dictionary[String, ArrayMesh] = {}
-	meshes["first tree"] = MeshKit.pine(rng)
-	meshes["tree"] = MeshKit.pine(rng)
-	meshes["stone"] = MeshKit.rocks(rng)
-	meshes["cliff"] = MeshKit.cliff(rng)
-	meshes["crystal"] = MeshKit.crystals(rng)
-	for title: String in ["tree", "stone", "crystal"]:
-		var box: AABB = meshes[title].get_aabb()
-		var kind: ObstacleLayout
-		for layout: ObstacleLayout in ObstacleLayout.solids():
-			if layout.title == title:
-				kind = layout
+	# The same shapes as in track/scenery.gd.
+	var meshes: Array[ArrayMesh] = [NatureKit.spruce(3, 7.4, 2.5, 11, 8), NatureKit.spruce(8, 8.4, 2.4, 12, 7), NatureKit.stones(1, Vector3(1.9, 1.9, 1.7)), NatureKit.stones(6, Vector3(2.1, 2.3, 1.9))]
+	for i: int in 4:
+		var box: AABB = meshes[i].get_aabb()
+		var kind: ObstacleLayout = ObstacleLayout.solids()[i]
+		var title: String = kind.title
 		for size: float in [0.8, 1.25, 2.1]:
 			var spot: Vector4 = Vector4(5.0, 3.0, 100.0, kind.radius * size)
 			var drawn: float = box.size.x * 0.5 * size

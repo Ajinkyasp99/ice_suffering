@@ -5,7 +5,7 @@ extends RefCounted
 
 ## A sign this close behind another one is left out.
 const GAP: float = 55.0
-const BESIDE: float = 8.2
+const BESIDE: float = 10.0
 
 
 class Board extends RefCounted:

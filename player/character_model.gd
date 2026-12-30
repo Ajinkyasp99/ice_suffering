@@ -25,6 +25,20 @@ var legs: Array[Limb] = []
 var seat: Seat
 var sitting: bool
 
+var goggles: Goggles
+## This one has the goggles on the forehead all the time.
+var keeps_goggles: bool
+
+var _eyes: Array[Node3D] = []
+var _brows: Array[Node3D] = []
+var _short_ears: Array[Node3D] = []
+## Where each eye and brow is at rest.
+var _eye_homes: Array[Vector3] = []
+var _brow_homes: Array[Vector3] = []
+## Parts of the face that only show in fear.
+var _whites: Array[Node3D] = []
+var _mouth: Node3D
+var _drops: Array[Node3D] = []
 var _tail: Dangle
 var _tail_curl: Vector2 = Vector2.ZERO
 var _scarves: Array[Dangle] = []
@@ -35,7 +49,8 @@ static var _paint: ShaderMaterial
 
 ## "material" replaces the usual colours, for the ghost.
 func _init(parent: Node3D, look: CharacterDef, kind: StringName, material: Material = null) -> void:
-	skin = RigSkin.new(load("res://player/models/%s.res" % look.id) as CharacterMesh, material if material != null else _painted())
+	var model: CharacterMesh = load("res://player/models/%s.res" % look.id) as CharacterMesh
+	skin = RigSkin.new(model, material if material != null else _painted())
 	parent.add_child(skin)
 	body = skin.bones[&"body"]
 	head = skin.bones[&"head"]
@@ -55,6 +70,87 @@ func _init(parent: Node3D, look: CharacterDef, kind: StringName, material: Mater
 	_scarves.append(_chain(["short_0", "short_1", "short_2"], 85.0, 12.0, 0.45))
 	seat = seat_on(kind)
 	sitting = kind == &"sled"
+	keeps_goggles = look.species == &"fox"
+	if material == null or keeps_goggles:
+		goggles = Goggles.new(model, material)
+		goggles.position = Vector3(0, 0.45, -0.05)
+		head.add_child(goggles)
+	if material == null:
+		_add_fear(look.species)
+
+
+## Whites round the eyes, an open mouth and drops of sweat, all hidden until the rider gets scared.
+func _add_fear(species: StringName) -> void:
+	for tag: String in ["l", "r"]:
+		var side: float = -1.0 if tag == "l" else 1.0
+		var eye: Node3D = _bone("eye_" + tag)
+		_eyes.append(eye)
+		_eye_homes.append(eye.position)
+		if skin.bones.has(StringName("brow_" + tag)):
+			_brows.append(_bone("brow_" + tag))
+			_brow_homes.append(_brows[-1].position)
+		if skin.bones.has(StringName("ear_" + tag)) and not skin.bones.has(StringName("ear_tip_" + tag)):
+			_short_ears.append(_bone("ear_" + tag))
+		# These four have big eyes already, or a face where white would not show.
+		if not species in [&"robot", &"owl", &"yeti", &"snowman"]:
+			_whites.append(ShapeKit.add(eyes, ShapeKit.ball(1.0), Color.WHITE, eye.position + Vector3(side * 0.004, 0.012, 0.030), Vector3(0, -side * 0.30, 0)))
+	if skin.bones.has(&"mouth"):
+		_mouth = ShapeKit.group(_bone("mouth"))
+		ShapeKit.add(_mouth, ShapeKit.ball(1.0), Color(0.29, 0.08, 0.14), Vector3.ZERO, Vector3.ZERO, Vector3(0.09, 0.10, 0.035))
+		ShapeKit.add(_mouth, ShapeKit.ball(1.0), Color(0.95, 0.47, 0.54), Vector3(0, -0.040, -0.016), Vector3.ZERO, Vector3(0.05, 0.034, 0.022))
+	if species != &"robot":
+		for i: int in 4:
+			_drops.append(ShapeKit.add(head, ShapeKit.ball(1.0), Color(0.56, 0.84, 1.0)))
+	show_fear(0.0, 0.0, 0.0, 0.0, 0.0)
+
+
+## "eye_turn" moves the eyes to the side, "worn" is 1 with the goggles over the eyes.
+func show_fear(fear: float, hear: float, eye_turn: float, worn: float, clock: float) -> void:
+	var wide: bool = _whites.is_empty()
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		var size: float = lerpf(1.0, 1.16 if wide else 0.66, fear)
+		_eyes[i].scale = Vector3(size, size, 1.0)
+		_eyes[i].position = _eye_homes[i] + Vector3(clampf(eye_turn, -1.0, 1.0) * (0.02 if wide else 0.045) + 0.004 * sin(clock * 23.0) * fear, 0.004 * sin(clock * 29.0) * fear, 0.0 if wide else -0.014 * fear)
+		if not wide:
+			_whites[i].visible = fear > 0.02
+			_whites[i].scale = Vector3(0.140, 0.172, 0.045) * maxf(fear, 0.01)
+		if not _brows.is_empty():
+			var free: float = 1.0 - worn
+			_brows[i].position = _brow_homes[i] + Vector3(0, (0.075 * fear + 0.03 * hear) * free + 0.055 * worn * fear, 0.03 * fear * free)
+			_brows[i].rotation.z = -side * 0.42 * fear * free + side * 0.30 * worn
+		if not _short_ears.is_empty():
+			# Ears stand up to listen and lie flat in fear.
+			_short_ears[i].rotation = Vector3(0.85 * fear - 0.16 * hear * (1.0 - fear), 0.0, -side * 0.42 * fear + 0.12 * hear * sin(clock * 26.0 + i * 2.0))
+	if _mouth != null:
+		var open: float = clampf(fear * (0.85 + 0.12 * sin(clock * 17.0)), 0.0, 1.0)
+		_mouth.visible = open > 0.03
+		_mouth.scale = Vector3(0.6 + 0.4 * open, maxf(open, 0.01), 1.0)
+	for i: int in _drops.size():
+		var part: float = fposmod(clock * 1.25 + i / 4.0, 1.0)
+		var side: float = -1.0 if i % 2 == 0 else 1.0
+		var big: float = fear * smoothstep(0.0, 0.15, part) * (1.0 - smoothstep(0.7, 1.0, part))
+		_drops[i].visible = big > 0.02
+		_drops[i].position = Vector3(side * (0.50 + 0.42 * part), 0.72 + 0.12 * (i % 3) + 0.75 * part - 1.1 * part * part, -0.12 + 0.75 * part)
+		_drops[i].rotation = Vector3(-0.6, 0.0, -side * 0.6)
+		_drops[i].scale = Vector3(0.034, 0.060, 0.034) * maxf(big, 0.01)
+
+
+## The other wide eyes and open mouth: happy ones. Call after show_fear.
+func show_awe(awe: float, clock: float) -> void:
+	if awe < 0.01:
+		return
+	for i: int in 2:
+		var size: float = lerpf(1.0, 1.17, awe)
+		_eyes[i].scale = Vector3(size, size, 1.0)
+		if not _brows.is_empty():
+			_brows[i].position = _brow_homes[i] + Vector3(0, 0.085 * awe, 0.03 * awe)
+			_brows[i].rotation.z = (0.16 if i == 0 else -0.16) * awe
+		if not _short_ears.is_empty():
+			_short_ears[i].rotation = Vector3(-0.14 * awe, 0.0, 0.0)
+	if _mouth != null:
+		_mouth.visible = true
+		_mouth.scale = Vector3(0.75 + 0.35 * awe, awe * (1.02 + 0.06 * sin(clock * 3.0)), 1.0)
 
 
 static func _painted() -> ShaderMaterial:

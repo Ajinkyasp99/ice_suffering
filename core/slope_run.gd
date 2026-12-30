@@ -3,6 +3,8 @@ extends Node3D
 ## One visit to the slope: home, ride, finish. Steps the rules at a fixed rate and exposes
 ## smoothed values for drawing. The snow scrolls past the rider, so nothing moves far from the origin.
 
+## The valley changes into a gorge, a forest and so on.
+signal stretch_entered(kind: StringName)
 signal state_changed
 signal boosted
 signal finished(summary: Dictionary)
@@ -32,6 +34,10 @@ signal goal_reached(goal: Goals.Goal)
 enum State { HOME, RIDING, DONE }
 
 const SIGN_RANGE: float = 400.0
+## How slowly time runs while the rider looks back at an avalanche.
+const FRIGHT_SLOW: float = 0.7
+## The same under the northern lights.
+const WONDER_SLOW: float = 0.75
 
 @export var tuning: Tuning
 @export var run_seed: int = 7
@@ -45,11 +51,14 @@ var flips: Flips
 var rush: Rush = Rush.new()
 var powers: Powers
 var avalanche: Avalanche
+## Where the people and animals on the mountains are.
+var life: LifeLine
+var wonder: Wonder
 var mood: SkyMood = SkyMood.new()
 ## The recorded run that rides along, or null.
 var ghost: GhostTrack
 var close_calls: int = 0
-## The avalanche ended this run.
+## The avalanche has rolled over the rider. It either ended this run or came after a fall.
 var buried: bool = false
 ## The distance to beat on this slope.
 var best: int = 0
@@ -86,11 +95,14 @@ var _previous_elapsed: float = 0.0
 ## This ride, which may become the next ghost.
 var _track: GhostTrack
 var _signs: TrailSigns
+var _stretch: StringName = &""
 var _signs_to: float = 0.0
 var _trace_wait: float = 0.0
 var _best_beaten: bool = false
 var _goals_seen: Array[Goals.Goal] = []
 var _goal_wait: float = 0.0
+## The northern lights grow when the rider looks at them.
+var _aurora: SoftValue = SoftValue.new()
 
 @onready var _input: SteerInput = $SteerInput
 
@@ -111,6 +123,8 @@ func _enter_tree() -> void:
 	flips.show = not Settings.calm
 	powers = Powers.new(terrain)
 	avalanche = Avalanche.new(terrain)
+	life = LifeLine.new(terrain)
+	wonder = Wonder.new(terrain, jets)
 	_signs = TrailSigns.new(terrain)
 	_find_signs()
 	_previous_x = rider.x
@@ -121,7 +135,8 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	_input.hop_pressed.connect(func() -> void:
-		if state != State.RIDING:
+		wonder.skip()
+		if not _listens():
 			return
 		if rider.hop():
 			hopped.emit()
@@ -129,7 +144,8 @@ func _ready() -> void:
 		elif flips.start(1, rider) or flips.direction != 0:
 			_input.flick_was_a_flip())
 	_input.push_pressed.connect(func() -> void:
-		if state != State.RIDING:
+		wonder.skip()
+		if not _listens():
 			return
 		if rider.grounded:
 			rider.push()
@@ -137,7 +153,8 @@ func _ready() -> void:
 		else:
 			flips.start(1, rider))
 	_input.dive_pressed.connect(func() -> void:
-		if state == State.RIDING and (flips.start(-1, rider) or flips.direction != 0):
+		wonder.skip()
+		if _listens() and (flips.start(-1, rider) or flips.direction != 0):
 			_input.pull_was_a_flip())
 	flips.started.connect(func(way: int) -> void: Trace.write("flip %s" % ("back" if way > 0 else "front")))
 	rider.launched.connect(_on_left_ground)
@@ -148,7 +165,19 @@ func _ready() -> void:
 	flips.scored.connect(func(_way: int, _chain: int) -> void: rush.add(Rush.FLIP))
 	rush.started.connect(func() -> void: Trace.write("rush at %.0f m" % rider.distance))
 	powers.taken.connect(func(kind: StringName) -> void: Trace.write("%s at %.0f m" % [kind, rider.distance]))
-	avalanche.started.connect(func() -> void: Trace.write("avalanche at %.0f m" % rider.distance))
+	avalanche.started.connect(func() -> void:
+		if not Settings.calm:
+			slow.ask(FRIGHT_SLOW, Avalanche.FRIGHT / FRIGHT_SLOW, true)
+		Trace.write("avalanche at %.0f m" % rider.distance))
+	wonder.started.connect(func() -> void:
+		# Nobody turns head over heels while looking at the sky.
+		flips.show = false
+		if not Settings.calm:
+			slow.ask(WONDER_SLOW, Wonder.SECONDS * Wonder.BACK / WONDER_SLOW, true)
+		Trace.write("northern lights at %.0f m" % rider.distance))
+	wonder.ended.connect(func() -> void:
+		flips.show = not Settings.calm
+		Trace.write("rides on at %.0f m" % rider.distance))
 	avalanche.escaped.connect(func() -> void: Trace.write("escaped at %.0f m" % rider.distance))
 	avalanche.caught.connect(func() -> void:
 		buried = true
@@ -183,6 +212,16 @@ func begin() -> void:
 	_enter(State.RIDING)
 
 
+## The player steers, except while the rider looks back at an avalanche or up at the northern lights.
+func _listens() -> bool:
+	return state == State.RIDING and not avalanche.is_fright() and not wonder.is_on()
+
+
+## Nothing may end the run now, because the player cannot see the way.
+func is_safe() -> bool:
+	return avalanche.is_safe() or wonder.is_safe()
+
+
 ## Leaves a run early. The money earned so far is kept.
 func give_up() -> void:
 	if state == State.RIDING:
@@ -199,17 +238,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	remember()
+	if state == State.DONE and rider.has_crashed:
+		# Snow does not stop because somebody fell.
+		avalanche.step(delta, rider)
 	if state == State.RIDING:
-		rider.steer = _input.steer
-		rider.diving = _input.diving
-		rider.braking = _input.braking
-		rider.sprinting = _input.sprinting
+		var listens: bool = _listens()
+		rider.steer = _input.steer if listens else avalanche.guide(rider)
+		rider.diving = _input.diving and listens
+		rider.braking = _input.braking and listens
+		rider.sprinting = _input.sprinting and listens
 		rider.step(delta)
 		flips.step(delta, rider)
 		_track.record(rider, flips.view_turn(1.0))
 		rush.step(delta, rider)
 		powers.step(delta, rider)
 		avalanche.step(delta, rider)
+		wonder.step(delta, rider, avalanche)
 		if rider.finished:
 			return
 		coins.magnet = powers.magnet_left > 0.0
@@ -223,6 +267,12 @@ func _physics_process(delta: float) -> void:
 			coins.fill_sky(rider.distance, maxf(rider.forward_speed, tuning.jet_speed), tuning.jet_seconds)
 			Trace.write("jetpack at %.0f m" % rider.distance)
 		_pass_signs()
+		var stretch: StringName = Route.kind_at(rider.distance + 25.0)
+		if stretch != _stretch:
+			_stretch = stretch
+			if not stretch.is_empty():
+				stretch_entered.emit(stretch)
+				Trace.write("%s at %.0f m" % [stretch, rider.distance])
 		_trace_state(delta)
 
 
@@ -235,6 +285,7 @@ func _process(delta: float) -> void:
 	blend(Engine.get_physics_interpolation_fraction())
 	var fast: float = clampf(inverse_lerp(tuning.fov_low_speed, tuning.speed_cap, rider.forward_speed), 0.0, 1.0)
 	pace = fast if state == State.RIDING else 0.0
+	_aurora.follow(1.0 if wonder.is_on() else 0.45 if wonder.is_near() else 0.0, 3.0, delta)
 	_show_mood(view_distance)
 
 
@@ -298,6 +349,7 @@ func _watch_goals(delta: float) -> void:
 ## The light on the whole slope.
 func _show_mood(distance: float) -> void:
 	mood = SkyMood.at(distance)
+	mood.aurora = mood.night * lerpf(0.35, 1.0, _aurora.value)
 	MoodLight.show(mood)
 
 

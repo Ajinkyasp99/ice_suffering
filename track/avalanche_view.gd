@@ -1,105 +1,324 @@
 class_name AvalancheView
 extends MultiMeshInstance3D
-## The wall of tumbling snow behind the rider, and snowballs that roll past on both sides. The camera looks ahead,
-## so the ends of the wall run forward along the sides of the slope, where they can be seen.
-## A fixed pool: nothing is created during a run.
+## The cloud of snow that chases the rider: soft puffs that boil up out of its nose, lean over it and fall behind, and
+## lumps of snow that tumble in front. In the middle it stays behind the rider, and its sides run ahead, where they can
+## be seen while riding. Between rock walls there is no room for that: there all of it comes from behind, from wall to
+## wall. A fixed pool: nothing is created during a run.
 
-const WALL: int = 54
-const RUNNERS: int = 16
-const HALF_WIDTH: float = 36.0
-const FLANK_LEAD: float = 74.0
-const FAR: float = 130.0
-## Runners keep this far from the rider's line, so that they never look like something to steer around.
-const CLEAR: float = 4.5
-## Snow of the wall that is level with the rider or ahead stays this far from the rider's line, plus its own size.
-const WALL_CLEAR: float = 7.5
+## Puffs of the nose, of the big cloud behind it, and thin powder that blows ahead along the ground.
+const NOSE: int = 190
+const BODY: int = 80
+const MIST: int = 50
+const PUFFS: int = NOSE + BODY + MIST
+const LUMPS: int = 60
+## Numbers of one puff in the buffer of the MultiMesh: three rows of the place, and its look.
+const STRIDE: int = 16
+
+## Metres behind the rider where it comes into sight.
+const FAR: float = 104.0
+const HALF_WIDTH: float = 45.0
+## How far the sides run ahead of the middle, once it is close.
+const FLANK: float = 88.0
+## The sides are level with FLANK this many metres from the middle. A tall screen shows less, so there it is closer.
+const REACH: float = 35.0
+const REACH_TALL: float = 22.0
+## Snow that is level with the rider or ahead stays this far from the rider's line, plus its own size.
+const CLEAR: float = 7.5
+## The sides fall back when rock walls are this many metres ahead.
+const SEE_WALLS: float = 150.0
+## The rock faces of tools/godot/bake_gorge.gd begin this far outside of the valley, and no puff is bigger between them.
+const ROCK: float = 4.8
+const BIGGEST: float = 9.0
+## The ground is measured in steps of this many metres, from the first one behind the rider.
+const GROUND_STEP: float = 7.0
+const GROUND_FROM: float = 175.0
+const GROUND_COUNT: int = 40
+
+const SHADER: Shader = preload("res://vfx/shaders/cloud.gdshader")
+const PICTURE: Texture2D = preload("res://vfx/puffs.png")
 
 @export var run: SlopeRun
 
 var _shown: float = FAR
+var _power: float = 0.0
+var _flank: float = 0.0
+var _middle: float = 0.0
+var _reach: float = REACH
+## 1 while the way ahead of the rider is kept clear, 0 when the snow rolls over a fallen rider.
+var _lane: float = 1.0
 var _clock: float = 0.0
-var _side: PackedFloat32Array = []
-var _size: PackedFloat32Array = []
-var _runner: PackedVector2Array = [] # sideways place, metres ahead
-var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _material: ShaderMaterial = ShaderMaterial.new()
+var _lumps: MultiMesh = MultiMesh.new()
+var _lump_node: MultiMeshInstance3D = MultiMeshInstance3D.new()
+## Random numbers from 0 to 1 that are drawn once.
+var _dice: PackedFloat32Array = []
+var _ground: PackedFloat32Array = []
+## The middle and half the width of the valley, and its rock walls, at the same places.
+var _valley: PackedVector3Array = []
+## Eight numbers for each puff that is in the picture: x, y, z, size, and its look.
+var _puffs: PackedFloat32Array = []
+var _buffer: PackedFloat32Array = []
 var _first_frames: int = 3
 
 
 func _ready() -> void:
-	_rng.seed = 21
-	# Round and white, so that it is snow and not one more rock.
-	var ball: SphereMesh = SphereMesh.new()
-	ball.radius = 1.0
-	ball.height = 1.8
-	ball.radial_segments = 16
-	ball.rings = 8
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 21
+	for i: int in 4096:
+		_dice.append(rng.randf())
+	_ground.resize(GROUND_COUNT)
+	_valley.resize(GROUND_COUNT)
+	_puffs.resize(PUFFS * 8)
+	_buffer.resize(PUFFS * STRIDE)
+	var quad: QuadMesh = QuadMesh.new()
+	quad.size = Vector2(2, 2)
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = ball
-	multimesh.instance_count = WALL + RUNNERS
-	var material: ShaderMaterial = ShaderMaterial.new()
-	material.shader = load("res://vfx/shaders/solid.gdshader") as Shader
-	material.set_shader_parameter("vertex_colours", true)
-	material.set_shader_parameter("tint", Color(0.84, 0.91, 0.97))
-	MoodLight.add(material)
-	material_override = material
-	custom_aabb = AABB(Vector3(-150, -150, -200), Vector3(300, 300, 350))
-	for i: int in WALL + RUNNERS:
-		_side.append((i + 0.5) / WALL * 2.0 - 1.0 if i < WALL else 0.0)
-		_size.append(_rng.randf_range(2.6, 5.6) if i < WALL else _rng.randf_range(0.5, 1.2))
-		multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(run.view_x, run.view_y, 0.0)))
-	for i: int in RUNNERS:
-		_runner.append(Vector2.ZERO)
+	multimesh.use_custom_data = true
+	multimesh.mesh = quad
+	multimesh.instance_count = PUFFS
+	_material.shader = SHADER
+	_material.set_shader_parameter("puffs", PICTURE)
+	MoodLight.add(_material)
+	material_override = _material
+	custom_aabb = AABB(Vector3(-150, -150, -200), Vector3(300, 350, 450))
+	_add_lumps()
+	_middle = run.view_x
+	# Drawn once, tiny, while loading. Otherwise the first avalanche would stop the picture for a moment.
+	for i: int in LUMPS:
+		_lumps.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(run.view_x, run.view_y + 1.0, 0.0)))
+	multimesh.visible_instance_count = 1
+	multimesh.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(run.view_x, run.view_y + 1.0, 0.0)))
+	multimesh.set_instance_custom_data(0, Color(0, 0, 1, 5))
 	run.avalanche.started.connect(func() -> void:
 		visible = true
 		_first_frames = 0
 		_shown = FAR
-		for i: int in RUNNERS:
-			_start_runner(i, -_rng.randf_range(20.0, 90.0)))
+		_power = 0.0
+		_flank = 0.0
+		_lane = 1.0
+		_middle = run.view_x)
+
+
+## Round and white, so that it is snow and not one more rock.
+func _add_lumps() -> void:
+	var ball: SphereMesh = SphereMesh.new()
+	ball.radius = 1.0
+	ball.height = 1.7
+	ball.radial_segments = 8
+	ball.rings = 4
+	_lumps.transform_format = MultiMesh.TRANSFORM_3D
+	_lumps.mesh = ball
+	_lumps.instance_count = LUMPS
+	_lump_node.multimesh = _lumps
+	var paint: ShaderMaterial = ShaderMaterial.new()
+	paint.shader = load("res://vfx/shaders/solid.gdshader") as Shader
+	paint.set_shader_parameter("vertex_colours", true)
+	paint.set_shader_parameter("tint", Color(0.96, 0.98, 1.0))
+	MoodLight.add(paint)
+	_lump_node.material_override = paint
+	_lump_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_lump_node.custom_aabb = custom_aabb
+	add_child(_lump_node)
 
 
 func _process(delta: float) -> void:
 	if not visible:
 		return
-	# Drawn once, tiny, while loading. Otherwise the first avalanche would stop the picture for a moment.
 	if _first_frames > 0:
 		_first_frames -= 1
 		visible = _first_frames > 0
 		return
 	_clock += delta
-	var chasing: bool = run.avalanche.is_on()
-	if run.buried:
-		_shown = move_toward(_shown, -30.0, delta * 60.0)
-	else:
-		_shown = lerpf(_shown, run.avalanche.gap, 1.0 - exp(-3.0 * delta)) if chasing else _shown + delta * 38.0
-	if _shown > FAR + 20.0:
+	_follow(delta)
+	if _power <= 0.0:
 		visible = false
 		return
-	for i: int in WALL:
-		var side: float = _side[i]
-		var roll: float = _clock * 3.4 + i * 2.4
-		var ahead: float = -_shown + FLANK_LEAD * pow(absf(side), 1.4) + 5.0 * sin(roll * 0.7)
-		var x: float = side * HALF_WIDTH + 1.5 * sin(roll)
-		if not run.buried:
-			var off: float = x - run.view_x
-			var least: float = (WALL_CLEAR + _size[i]) * smoothstep(-14.0, -4.0, ahead)
-			x = run.view_x + (signf(off) if off != 0.0 else 1.0) * maxf(absf(off), least)
-		var y: float = run.terrain.height(x, run.view_distance + ahead) + _size[i] * (0.35 + 0.45 * absf(sin(roll)))
-		_put(i, Vector3(x, y, -ahead), Vector3(-roll, i, 0.4 * sin(roll)), _size[i])
-	for i: int in RUNNERS:
-		_runner[i].y += delta * (16.0 + 9.0 * _size[WALL + i])
-		if _runner[i].y > 75.0 and chasing:
-			_start_runner(i, -_rng.randf_range(8.0, 45.0))
-		var away: float = _runner[i].x - run.view_x
-		var x: float = run.view_x + (signf(away) if away != 0.0 else 1.0) * maxf(absf(away), CLEAR)
-		var size: float = _size[WALL + i]
-		var y: float = run.terrain.height(x, run.view_distance + _runner[i].y) + size * 0.7 + absf(sin(_clock * 4.0 + i)) * 1.2
-		_put(WALL + i, Vector3(x, y, -_runner[i].y), Vector3(-_clock * 7.0 - i, 0.0, 0.0), size if _runner[i].y < 75.0 else 0.001)
+	_measure_ground()
+	_material.set_shader_parameter("clock", fposmod(_clock, 600.0))
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	_place_puffs(camera.position, -camera.basis.z)
+	_place_lumps()
 
 
-func _start_runner(i: int, ahead: float) -> void:
-	_runner[i] = Vector2(run.view_x + (1.0 if i % 2 == 0 else -1.0) * _rng.randf_range(CLEAR, 15.0), ahead)
+## How near, how strong and how wide the cloud is now.
+func _follow(delta: float) -> void:
+	var wall: Avalanche = run.avalanche
+	var screen: Vector2 = get_viewport().get_visible_rect().size
+	_reach = lerpf(REACH_TALL, REACH, smoothstep(0.6, 1.2, screen.x / maxf(screen.y, 1.0)))
+	_middle = lerpf(_middle, run.view_x, 1.0 - exp(-1.5 * delta))
+	_lane = move_toward(_lane, 0.0 if run.rider.has_crashed else 1.0, delta / 0.8)
+	if run.buried:
+		# It rolls over the rider and comes to rest.
+		_shown = lerpf(_shown, -16.0, 1.0 - exp(-2.2 * delta))
+		_flank = lerpf(_flank, 0.0, 1.0 - exp(-3.0 * delta))
+		return
+	if wall.is_fright():
+		_shown = lerpf(FAR, wall.gap, smoothstep(0.0, 0.42, wall.fright_part()))
+	elif wall.is_on():
+		_shown = lerpf(_shown, wall.gap, 1.0 - exp(-(9.0 if run.rider.has_crashed else 3.0) * delta))
+	else:
+		_shown += delta * 26.0
+	_power = move_toward(_power, 1.0 if wall.is_on() else 0.0, delta / (0.7 if wall.is_on() else 3.2))
+	var wide: float = FLANK * _power * float(not wall.is_fright()) * (1.0 - _walls_near())
+	_flank = lerpf(_flank, wide, 1.0 - exp(-(0.9 if wide > _flank else 1.6) * delta))
 
 
-func _put(i: int, place: Vector3, turn: Vector3, size: float) -> void:
-	multimesh.set_instance_transform(i, Transform3D(Basis.from_euler(turn).scaled(Vector3.ONE * size), place))
+## 1 when rock walls stand beside the rider or soon will.
+func _walls_near() -> float:
+	var most: float = 0.0
+	for i: int in 9:
+		most = maxf(most, Route.wall(run.view_distance - 10.0 + i * (SEE_WALLS + 10.0) / 8.0))
+	return smoothstep(0.0, 0.3, most)
+
+
+## The height of the snow in the middle of the slope, from behind the rider to ahead.
+func _measure_ground() -> void:
+	for i: int in GROUND_COUNT:
+		var at: float = run.view_distance - GROUND_FROM + i * GROUND_STEP
+		_valley[i] = Vector3(run.terrain.path_x(at), Route.width(at), Route.wall(at))
+		_ground[i] = run.terrain.height(_valley[i].x, at)
+
+
+func _valley_at(z: float) -> Vector3:
+	var at: float = clampf((GROUND_FROM - z) / GROUND_STEP, 0.0, GROUND_COUNT - 1.001)
+	return _valley[int(at)].lerp(_valley[int(at) + 1], at - int(at))
+
+
+## Between rock walls, brings something of this size to a place between them. "off" and the result are metres from the
+## middle of the valley, "tight" is 0 in the open and 1 between the walls.
+static func squeeze(off: float, size: float, width: float, tight: float) -> float:
+	var room: float = maxf(0.0, width + ROCK - size)
+	return lerpf(off, clampf(off * room / HALF_WIDTH, -room, room), tight)
+
+
+func _ground_at(x: float, z: float) -> float:
+	var at: float = clampf((GROUND_FROM - z) / GROUND_STEP, 0.0, GROUND_COUNT - 1.001)
+	var i: int = int(at)
+	var valley: Vector3 = _valley_at(z)
+	var outside: float = maxf(0.0, absf(x - valley.x) - valley.y)
+	return lerpf(_ground[i], _ground[i + 1], at - i) + (SlopeTerrain.bank(outside, 0.0, valley.z) if outside > 0.0 else 0.0)
+
+
+## How far behind the rider the nose of the snow is here.
+func _edge(x: float) -> float:
+	var side: float = minf(absf(x - _middle) / _reach, 1.3)
+	return _shown - _flank * side * sqrt(side) + 2.6 * sin(x * 0.19 + _clock * 0.7) + 1.7 * sin(x * 0.43 - _clock * 1.1)
+
+
+func _roll(i: int, turn: int, salt: int) -> float:
+	return _dice[(i * 7 + turn * 131 + salt * 1031) & 4095]
+
+
+func _place_puffs(eye: Vector3, ahead: Vector3) -> void:
+	var tall: float = lerpf(0.35, 1.0, _power)
+	var big: float = lerpf(0.6, 1.0, _power)
+	var there: float = smoothstep(0.0, 0.25, _power)
+	var keys: PackedInt64Array = []
+	for i: int in PUFFS:
+		var kind: int = 0 if i < NOSE else 1 if i < NOSE + BODY else 2
+		var own: float = _roll(i, 0, 5)
+		var life: float = lerpf(1.7, 2.9, own) if kind == 0 else lerpf(5.0, 8.0, own) if kind == 1 else lerpf(1.1, 1.9, own)
+		var age: float = _clock / life + _roll(i, 0, 6)
+		var turn: int = int(age)
+		var part: float = age - turn
+		var a: float = _roll(i, turn, 1)
+		var b: float = _roll(i, turn, 2)
+		var c: float = _roll(i, turn, 3)
+		var d: float = _roll(i, turn, 4)
+		var x: float = _middle + (fmod(i * 0.618034 + a * 0.06, 1.0) * 2.0 - 1.0) * HALF_WIDTH
+		var z: float = _edge(x)
+		var size: float
+		var lift: float
+		var show: float
+		var mist: float = 0.0
+		if kind == 0:
+			# Rolls forward to the nose, leans over it, and only then is left behind.
+			z += lerpf(20.0 * (0.5 + c), -2.0, smoothstep(0.0, 0.62, part)) + 12.0 * smoothstep(0.62, 1.0, part) * (0.5 + c)
+			size = lerpf(2.4, 10.4, pow(part, 0.65)) * (0.7 + 0.6 * d) * big
+		elif kind == 1:
+			# The big cloud rolls forward too.
+			z += 17.0 + 42.0 * (1.0 - part) * (0.5 + 0.6 * c) + 9.0 * d
+			size = lerpf(11.0, 21.0, part) * (0.75 + 0.5 * d) * big
+		else:
+			z -= 13.0 * part * (0.5 + c)
+			size = lerpf(1.6, 5.2, part) * (0.7 + 0.6 * d)
+		var valley: Vector3 = _valley_at(z)
+		var tight: float = smoothstep(0.0, 0.3, valley.z)
+		size = lerpf(size, minf(size, BIGGEST), tight)
+		x = valley.x + squeeze(x - valley.x, size, valley.y, tight)
+		# Most of it is behind the camera while riding.
+		if (x - eye.x) * ahead.x + (z - eye.z) * ahead.z < -size - 4.0:
+			continue
+		if kind == 2:
+			lift = 0.7 + 1.5 * part
+			show = 0.42 * smoothstep(0.0, 0.2, part) * (1.0 - smoothstep(0.4, 1.0, part))
+			mist = 0.8
+		else:
+			var side: float = absf(x - _middle) / HALF_WIDTH
+			var crest: float = (1.0 - 0.45 * side * sqrt(side)) * (0.78 + 0.34 * sin(x * 0.13 + _clock * 0.35) * sin(x * 0.05 - _clock * 0.2 + 2.0)) * tall
+			# Swells that run forward through the snow.
+			crest *= 1.0 + 0.24 * sin(z * 0.10 + _clock * 2.4 + x * 0.05)
+			if kind == 0:
+				lift = (1.0 - (1.0 - part) * (1.0 - part)) * 25.0 * crest * (0.25 + 0.75 * b)
+				show = smoothstep(0.0, 0.14, part) * (1.0 - smoothstep(0.68, 1.0, part))
+				mist = 0.25 * (1.0 - smoothstep(0.0, 0.3, part))
+			else:
+				lift = (10.0 + 36.0 * b * (0.4 + 0.6 * part)) * crest
+				show = 0.96 * smoothstep(0.0, 0.2, part) * (1.0 - smoothstep(0.7, 1.0, part))
+		var off: float = x - run.view_x
+		var least: float = (CLEAR + size) * smoothstep(13.0, 5.0, z) * _lane
+		if absf(off) < least:
+			x = lerpf(run.view_x + (-least if off < 0.0 else least), x, tight)
+			# Between rock walls it cannot make way to the side.
+			show *= 1.0 - tight * _lane * smoothstep(13.0, 5.0, z)
+		var y: float = _ground_at(x, z) + lift + size * 0.22
+		var n: int = i * 8
+		_puffs[n] = x
+		_puffs[n + 1] = y
+		_puffs[n + 2] = z
+		_puffs[n + 3] = size
+		_puffs[n + 4] = a * TAU + (-1.0 if b < 0.5 else 1.0) * part * (0.5 if kind == 1 else 1.0)
+		_puffs[n + 5] = floorf(c * 3.999) + mist * 0.9
+		_puffs[n + 6] = show * there
+		_puffs[n + 7] = lift + size * 0.22
+		# The furthest first, so that they cover each other in the right order.
+		keys.append((int(eye.distance_squared_to(Vector3(x, y, z)) * 16.0) << 10) | i)
+	keys.sort()
+	var count: int = keys.size()
+	for slot: int in count:
+		var n: int = (keys[count - 1 - slot] & 1023) * 8
+		var to: int = slot * STRIDE
+		var size: float = _puffs[n + 3]
+		_buffer[to] = size
+		_buffer[to + 3] = _puffs[n]
+		_buffer[to + 5] = size
+		_buffer[to + 7] = _puffs[n + 1]
+		_buffer[to + 10] = size
+		_buffer[to + 11] = _puffs[n + 2]
+		_buffer[to + 12] = _puffs[n + 4]
+		_buffer[to + 13] = _puffs[n + 5]
+		_buffer[to + 14] = _puffs[n + 6]
+		_buffer[to + 15] = _puffs[n + 7]
+	multimesh.buffer = _buffer
+	multimesh.visible_instance_count = count
+
+
+## Broken lumps of snow that jump and tumble in the nose.
+func _place_lumps() -> void:
+	for i: int in LUMPS:
+		var age: float = _clock / lerpf(0.7, 1.35, _roll(i, 0, 7)) + _roll(i, 0, 8)
+		var turn: int = int(age)
+		var part: float = age - turn
+		var x: float = _middle + (fmod(i * 0.618034, 1.0) * 2.0 - 1.0) * 40.0 + (_roll(i, turn, 1) - 0.5) * 3.0 * part
+		var z: float = _edge(x) + 2.5 - lerpf(4.0, 10.0, _roll(i, turn, 3)) * part * (1.6 - part)
+		var size: float = lerpf(0.14, 0.75, pow(_roll(i, 0, 9), 2.2)) * smoothstep(0.0, 0.12, part) * (1.0 - smoothstep(0.88, 1.0, part)) * _power
+		var valley: Vector3 = _valley_at(z)
+		x = valley.x + squeeze(x - valley.x, size, valley.y, smoothstep(0.0, 0.3, valley.z))
+		# Nothing that looks like something to steer around.
+		if z < 10.0 and absf(x - run.view_x) < CLEAR:
+			size = 0.0
+		var high: float = lerpf(0.4, 2.6, _roll(i, turn, 2) * _roll(i, turn, 2))
+		var place: Vector3 = Vector3(x, _ground_at(x, z) + 4.0 * high * part * (1.0 - part) + size * 0.4, z)
+		var spin: Basis = Basis.from_euler(Vector3(-_clock * (3.0 + 5.0 * _roll(i, 0, 1)), i, _clock * 2.0 * (_roll(i, 0, 2) - 0.5)))
+		_lumps.set_instance_transform(i, Transform3D(spin.scaled(Vector3.ONE * maxf(size, 0.001)), place))

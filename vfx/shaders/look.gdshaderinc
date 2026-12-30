@@ -8,6 +8,7 @@ const vec3 SUN_DIR = vec3(-0.42, 0.72, 0.55);
 // change, which was a black flash.
 uniform vec3 mood_tint = vec3(1.0);
 uniform vec2 mood_sky = vec2(0.0); // night and storm, 0 to 1
+uniform float mood_aurora = 0.0; // the northern lights, 0 to 1
 
 // Every colour in these shaders is the one that the screen shows. The web and OpenGL draw it as it is, but Vulkan
 // brightens it on the way to the screen, which made phones look pale. SCREEN takes that back out.
@@ -29,6 +30,21 @@ vec3 to_linear(vec3 c) {
 
 float half_light(vec3 normal) {
 	return smoothstep(0.1, 0.95, dot(normalize(normal), normalize(SUN_DIR)) * 0.5 + 0.5);
+}
+
+// How much of something at "place" is gone, 0 to 1. Everything keeps its real size and leaves the picture at the sides.
+// Only what the rider, who is always at z = 0, has passed and what would now slide between the camera and the rider
+// dissolves. So does anything that would touch the camera.
+float passed(vec3 place, vec3 camera) {
+	float follows = smoothstep(4.0, 10.0, camera.z); // 0 while the camera looks at the rider from the side or the front
+	float close = 1.0 - smoothstep(mix(4.5, 2.5, follows), mix(8.5, 5.5, follows), distance(place, camera));
+	float between = smoothstep(0.6, 0.34 * max(camera.z, 6.0), place.z) * (1.0 - smoothstep(6.0, 10.0, abs(place.x - camera.x)));
+	return max(close, between * follows);
+}
+
+// A fine pattern that lets things dissolve without having to be sorted.
+bool is_gone(float part, vec2 pixel) {
+	return part > 0.0 && fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715)))) < part * 1.25;
 }
 
 float haze_at(float far) {

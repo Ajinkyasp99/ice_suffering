@@ -93,51 +93,6 @@ func _around(corner: int, radius: float) -> Vector3:
 	return Vector3(sin(TAU * corner / 6.0), cos(TAU * corner / 6.0), 0) * radius
 
 
-static func pine(rng: RandomNumberGenerator) -> ArrayMesh:
-	var kit: MeshKit = MeshKit.new()
-	kit.ring(Vector3(0, -1.5, 0), Vector3(0, 1.4, 0), 0.38, 0.3, 6, Color(0.42, 0.28, 0.24))
-	for layer: int in 4:
-		var y: float = 0.9 + layer * 1.45
-		var radius: float = 2.3 - layer * 0.5
-		var green: Color = Color(0.20, 0.55, 0.50).lerp(Color(0.38, 0.72, 0.60), layer / 3.0)
-		kit.ring(Vector3(0, y, 0), Vector3(0, y + 2.3, 0), radius, 0.0, 8, green, 2.0, rng.randf())
-		kit.ring(Vector3(0, y + 1.05, 0), Vector3(0, y + 2.45, 0), radius * 0.58, 0.0, 8, SNOW, 2.0, rng.randf())
-	return kit.done()
-
-
-static func rocks(rng: RandomNumberGenerator) -> ArrayMesh:
-	var kit: MeshKit = MeshKit.new()
-	var stone: Color = Color(0.72, 0.66, 0.74)
-	kit.boulder(Vector3(0, 0.8, 0), Vector3(2.4, 2.2, 2.2), stone, rng)
-	kit.boulder(Vector3(2.1, 0.2, 0.8), Vector3(1.3, 1.2, 1.4), stone.lightened(0.08), rng)
-	return kit.done()
-
-
-## A tall stack of stone for the sides of the valley.
-static func cliff(rng: RandomNumberGenerator) -> ArrayMesh:
-	var kit: MeshKit = MeshKit.new()
-	var stone: Color = Color(0.76, 0.67, 0.72)
-	kit.boulder(Vector3(0, 4, 0), Vector3(10, 9, 9), stone, rng)
-	kit.boulder(Vector3(4, 12, -2), Vector3(7.5, 7, 7), stone.lightened(0.05), rng)
-	kit.boulder(Vector3(-7, 1, 5), Vector3(6, 6, 6), stone.darkened(0.05), rng)
-	kit.boulder(Vector3(2, 19, -1), Vector3(4.6, 4.4, 4.6), stone.lightened(0.1), rng)
-	return kit.done()
-
-
-static func crystals(rng: RandomNumberGenerator) -> ArrayMesh:
-	var kit: MeshKit = MeshKit.new()
-	for i: int in 6:
-		var turn: float = TAU * i / 6.0 + rng.randf()
-		var out: Vector3 = Vector3(cos(turn), 0, sin(turn)) * (0.0 if i == 0 else rng.randf_range(1.2, 2.2))
-		var tall: float = 7.5 if i == 0 else rng.randf_range(2.6, 5.0)
-		var width: float = tall * 0.15 + 0.15
-		var lean: Vector3 = out * 0.45 + Vector3(0, tall, 0)
-		var colour: Color = Color(0.36, 0.78, 0.92).lerp(Color(0.62, 0.62, 0.98), rng.randf())
-		kit.ring(out - Vector3(0, 1.5, 0), out + lean * 0.78, width * 0.8, width, 6, colour)
-		kit.ring(out + lean * 0.78, out + lean, width, 0.0, 6, colour.lightened(0.45))
-	return kit.done()
-
-
 ## A natural bridge of ice that crosses the whole slope.
 static func arch(rng: RandomNumberGenerator) -> ArrayMesh:
 	var kit: MeshKit = MeshKit.new()
