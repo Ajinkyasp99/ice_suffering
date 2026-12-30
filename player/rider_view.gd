@@ -6,6 +6,8 @@ extends Node3D
 
 ## Seconds to lie down after picking up the jetpack, and to get back on the ride at the end.
 const LIE_DOWN_SECONDS: float = 0.5
+## A hop shorter than this, over a bump, does not take the sticks or the hand off the ice.
+const BUMP_SECONDS: float = 0.3
 const GET_UP_SECONDS: float = 0.75
 
 ## Extra turn on the home and shop screens, set by dragging.
@@ -15,6 +17,7 @@ var _vehicle: Node3D
 var _person: CharacterModel
 var _person_root: Node3D
 var _kind: StringName
+var _person_kind: StringName
 var _shown: String = ""
 var _yaw: float = PI
 var _pitch: float = 0.0
@@ -33,12 +36,37 @@ var _clock: float = 0.0
 var _fall: float = -1.0
 var _fall_speed: Vector3
 var _stars: Node3D
+var _push: PushCycle = PushCycle.new()
+var _sticks: Array[Node3D] = []
+var _stick_length: float = 1.6
+## 0 while the arms are free (home, air, flight), 1 while they work the sticks.
+var _stick_work: float = 0.0
+var _planted: bool = false
+## Where the hands go, in the space of the body.
+var _hands: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _foot_place: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _lean: float = 0.0
+## The pose of the push in this picture.
+var _key: PushCycle.Pose
+## How far a hand is down on the ice: below zero the left one, above zero the right one. It passes zero in between,
+## so that the hands never swap in one picture.
+var _drag: float = 0.0
+var _air_ease: SoftValue = SoftValue.new()
+var _stick_ease: SoftValue = SoftValue.new()
+var _drag_ease: SoftValue = SoftValue.new()
+## 1 when standing still at home, 0 on the way.
+var _still: float = 1.0
+var _moments: RiderMoments = RiderMoments.new()
+## Snow stuck to the fur, one node for each lot that comes off.
+var _snow: Array[Node3D] = []
 
 
 func _ready() -> void:
 	show_items(Profile.shared().ride(), Profile.shared().character())
-	run.rider.landed.connect(func(impact: float, _seconds: float) -> void:
-		_squash_speed -= clampf(impact * 0.5, 1.0, 7.0))
+	run.rider.landed.connect(func(impact: float, seconds: float) -> void:
+		_squash_speed -= clampf(impact * 0.5, 1.0, 7.0)
+		if _moments.land(impact, seconds):
+			run.big_landing.emit())
 	run.rider.launched.connect(func() -> void: _squash_speed += 2.5)
 	run.rider.crashed.connect(_start_fall)
 
@@ -50,19 +78,51 @@ func show_items(ride: RideDef, character: CharacterDef) -> void:
 		return
 	_shown = key
 	_kind = ride.kind
-	for old: Node in [_vehicle, _person_root]:
+	for old: Node in [_vehicle, _person_root] + _sticks:
 		if old != null:
 			old.queue_free()
+	_sticks.clear()
+	_stick_length = 1.4 if _kind == &"sled" else 1.62
+	for i: int in 2:
+		_sticks.append(_new_stick())
 	_vehicle = ShapeKit.group(self)
 	RideModel.build(_vehicle, ride)
 	_person_root = ShapeKit.group(self)
 	_person = CharacterModel.new(_person_root, character, _kind)
+	_person_kind = character.species
 	_pack = JetPack.new()
 	_pack.visible = false
 	_person.body.add_child(_pack)
-	_pack.position = Vector3(0, 0.78, 0.62)
+	_pack.position = Vector3(0, 0.74, 0.56)
 	_pack.scale = Vector3.ONE * 1.15
+	_stick_snow()
 	_squash_speed = 3.0
+
+
+## Flat, ragged patches of snow on the back and the head, hidden until a very hard landing.
+func _stick_snow() -> void:
+	_snow.clear()
+	var places: RandomNumberGenerator = RandomNumberGenerator.new()
+	places.seed = 5
+	for lot: int in RiderMoments.SNOW_LOTS:
+		var on_head: bool = lot % 2 == 1
+		var parent: Node3D = _person.head if on_head else _person.body
+		var centre: Vector3 = Vector3(0, 0.45, -0.05) if on_head else Vector3(0, 0.55, 0)
+		var radii: Vector3 = Vector3(0.60, 0.53, 0.55) if on_head else Vector3(0.48, 0.52, 0.48)
+		var group: Node3D = ShapeKit.group(parent)
+		var middle: Vector3 = Vector3.ZERO
+		for i: int in 6:
+			# Mostly on the back and on top, where the camera sees it.
+			var way: Vector3 = Vector3(places.randf_range(-1.0, 1.0), places.randf_range(-0.2, 1.0), places.randf_range(-0.1, 1.0)).normalized()
+			var spot: Vector3 = centre + way * radii * 0.97
+			var patch: MeshInstance3D = ShapeKit.add(group, ShapeKit.ball(0.11 if on_head else 0.15), Color(0.96, 0.98, 1.0), spot)
+			var size: Vector3 = Vector3(places.randf_range(0.5, 1.2), places.randf_range(0.4, 1.0), 0.14)
+			patch.basis = Basis(Quaternion(Vector3.BACK, (way / radii).normalized())) * Basis(Vector3.BACK, places.randf() * TAU) * Basis.from_scale(size)
+			middle += spot / 6.0
+		ShapeKit.merge(group)
+		group.set_meta("middle", middle)
+		group.visible = false
+		_snow.append(group)
 
 
 func _process(delta: float) -> void:
@@ -82,7 +142,7 @@ func _process(delta: float) -> void:
 	_yaw = lerp_angle(_yaw, facing_home if run.state == SlopeRun.State.HOME else 0.0, 1.0 - exp(-9.0 * delta))
 	var climb: float = rider.climb / maxf(rider.forward_speed, 8.0) if riding else 0.0
 	_pitch = lerpf(_pitch, atan(climb) * (0.6 if rider.jet_left > 0.0 else 1.0) * (1.0 if rider.grounded else 0.75), 1.0 - exp(-14.0 * delta))
-	_air = lerpf(_air, 0.0 if rider.grounded else 1.0, 1.0 - exp(-10.0 * delta))
+	_air = _air_ease.follow(0.0 if rider.grounded else 1.0, 16.0, delta)
 	var flying: bool = rider.jet_left > 0.0
 	_fly = lerpf(_fly, 1.0 if flying else 0.0, 1.0 - exp(-7.0 * delta))
 	# The ride comes back a moment before the engine stops, so it is there well before the landing.
@@ -113,7 +173,111 @@ func _process(delta: float) -> void:
 	for i: int in steps:
 		_squash_speed += (-_squash * 260.0 - _squash_speed * 17.0) * delta / steps
 		_squash += _squash_speed * delta / steps
-	_pose(bank)
+	var off_ice: bool = not rider.grounded and rider.air_seconds > BUMP_SECONDS
+	var busy: bool = not riding or off_ice or rider.brake > 0.0 or rider.jet_left > 0.0 or run.flips.direction != 0
+	# A pause or a fall stops the push where it is.
+	var turn: float = run.view_side / run.tuning.side_speed
+	var breathes: bool = _moments.step(delta, turn, not busy, _push.part >= 0.0)
+	# A hand on the ice cannot push.
+	_push.step(delta, rider.elapsed, _kind == &"skis", not busy and _moments.drag < 0.3, rider.is_pushing())
+	_stick_work = _stick_ease.follow(1.0 if riding and not off_ice and rider.jet_left <= 0.0 else 0.0, 15.0, delta)
+	_drag = _drag_ease.follow(_moments.drag * _moments.side, 15.0, delta)
+	_key = _push.pose()
+	_pose(bank, delta)
+	_drag_hand()
+	_shake_off(riding)
+	for i: int in 2:
+		_person.reach(i, _hands[i])
+	_place_feet()
+	_place_sticks()
+	_person.blink(_clock)
+	var still: float = 1.0 - smoothstep(0.0, 0.06, run.pace) if not riding else 0.0
+	_still = lerpf(_still, still, 1.0 - exp(-4.0 * delta))
+	_person.trail(delta, _clock, clampf(rider.forward_speed / 20.0, 0.0, 1.0) * (1.0 - _still), _still, _lie)
+	if breathes and riding and not flying and _person_kind != &"robot":
+		run.breathed.emit(_person.head.to_global(Vector3(0, 0.30, -0.85)))
+
+
+## In a sharp turn the rider leans right over and drags the inner hand on the ice.
+func _drag_hand() -> void:
+	run.hand_hits.clear()
+	var drag: float = absf(_drag) * (1.0 - _lie)
+	if drag < 0.0001:
+		return
+	var side: float = signf(_drag)
+	var body: Node3D = _person.body
+	# A hard turn on the ice already rolls the rider far over. With a hand down it has to sit up a bit,
+	# or it looks like a fall.
+	rotation.z *= 1.0 - 0.4 * drag
+	body.rotation.z = lerpf(body.rotation.z, -side * (0.30 if _kind == &"sled" else 0.38), drag)
+	_person_root.position.y -= (0.06 if _kind == &"sled" else 0.24) * drag
+	_person.head.rotation.z += side * 0.3 * drag
+	var inner: int = 1 if side > 0.0 else 0
+	var x: float = run.view_x + side * 1.15
+	var ice: Vector3 = Vector3(x, run.terrain.height(x, run.view_distance + 0.10) + 0.10, -0.10)
+	_hands[inner] = _hands[inner].lerp(body.to_local(ice), drag)
+	# The other arm goes out for balance.
+	_hands[1 - inner] = _hands[1 - inner].lerp(Vector3(-side * 1.02, 1.10, -0.10), drag)
+	if drag > 0.65:
+		var hand: Vector3 = body.to_global(_hands[inner])
+		hand.y = ice.y
+		run.hand_hits.append(hand)
+
+
+## Snow from a hard landing sticks to the fur, until the rider shakes it off.
+func _shake_off(riding: bool) -> void:
+	var shake: float = _moments.shake() * (1.0 - _lie)
+	if shake > 0.0:
+		_person.body.rotate_object_local(Vector3.UP, sin(_clock * 38.0) * 0.4 * shake)
+		_person.head.rotation.y += sin(_clock * 38.0 + 1.6) * 0.6 * shake
+	for lot: int in _snow.size():
+		var group: Node3D = _snow[lot]
+		var on: bool = riding and _moments.snow_on(lot)
+		if group.visible and not on and riding:
+			run.shed.emit((group.get_parent() as Node3D).to_global(group.get_meta("middle") as Vector3))
+		group.visible = on
+
+
+## A stick along its own y axis, held near the top, with an ice spike at the far end.
+func _new_stick() -> Node3D:
+	var stick: Node3D = ShapeKit.group(self)
+	var metal: Color = Color(0.80, 0.86, 0.94)
+	ShapeKit.add(stick, ShapeKit.capsule(0.030, _stick_length), metal.darkened(0.55), Vector3(0, _stick_length * 0.5 - 0.06, 0))
+	ShapeKit.add(stick, ShapeKit.capsule(0.048, 0.34), CharacterModel.DARK, Vector3(0, 0.0, 0))
+	ShapeKit.add(stick, ShapeKit.ball(0.060), Color(1.0, 0.52, 0.14), Vector3(0, -0.17, 0))
+	ShapeKit.add(stick, ShapeKit.cone(0.10, 0.035, 0.07), Color(1.0, 0.52, 0.14), Vector3(0, _stick_length - 0.20, 0))
+	ShapeKit.add(stick, ShapeKit.cone(0.035, 0.15, 0.006), metal, Vector3(0, _stick_length - 0.07, 0))
+	ShapeKit.merge(stick)
+	return stick
+
+
+## Each stick points from the hand to where its spike should be. It never gets longer or shorter: when the spike is
+## on the ice, the distance to the hand decides how far away that is.
+func _place_sticks() -> void:
+	run.stick_hits.clear()
+	var key: PushCycle.Pose = _key
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		var hand: Vector3 = _person.grip(i, _person_root.transform)
+		var middle: float = _person_root.position.z
+		var ahead: Vector2 = Vector2(side * key.tip.x - hand.x, key.tip.z + middle - hand.z).normalized()
+		var drop: float = clampf(hand.y - key.tip.y, -_stick_length, _stick_length)
+		var out: float = sqrt(_stick_length * _stick_length - drop * drop)
+		var working: Vector3 = Vector3(ahead.x * out, -drop, ahead.y * out) / _stick_length
+		var free: Vector3 = Vector3(side * 0.22, -0.62, 0.80).lerp(Vector3(side * 0.24, -1.0, -0.16), _still).normalized()
+		var way: Vector3 = free.slerp(working, _stick_work)
+		if side * _drag > 0.0:
+			# The stick in the hand that is down trails behind it, flat on the ice.
+			var trail: Vector3 = to_local(to_global(hand) + Vector3(side * 0.25, 0.0, 1.2)) - hand
+			trail.y = minf(trail.y, 0.0)
+			way = way.slerp(trail.normalized(), absf(_drag))
+		_sticks[i].transform = Transform3D(Basis(Quaternion(Vector3.UP, way)), hand)
+		_sticks[i].visible = _vehicle.visible
+		if _push.planted() and _stick_work > 0.8:
+			run.stick_hits.append(to_global(hand + way * _stick_length))
+	if not run.stick_hits.is_empty() and not _planted:
+		run.stick_planted.emit()
+	_planted = not run.stick_hits.is_empty()
 
 
 ## The ride drops away and shrinks when the flight starts, and swings back up under the feet at the end.
@@ -122,73 +286,91 @@ func _place_vehicle() -> void:
 	_vehicle.position = Vector3(0.0, -2.2, 1.6) * _lie
 	_vehicle.rotation = Vector3(0.9, 0.0, 0.5) * _lie
 	_vehicle.scale = Vector3.ONE * maxf(1.0 - _lie, 0.02)
-	for pole: Node3D in _person.poles:
-		pole.visible = _vehicle.visible
-		pole.scale = _vehicle.scale
+
+
+func _pose(bank: float, delta: float) -> void:
+	var riding: bool = run.state == SlopeRun.State.RIDING
+	var home: bool = run.state == SlopeRun.State.HOME
+	var seat: CharacterModel.Seat = _person.seat
+	var body: Node3D = _person.body
+	# The knees take up bumps and landings. Only a little of it squashes the body itself.
+	var give: float = clampf(_squash, -0.45, 0.25)
+	var breath: float = sin(_clock * 2.3) * (0.010 if home else 0.004)
+	_person_root.position = seat.body
+	if _person.sitting:
+		_person_root.position.y += give * 0.12
+	else:
+		_person_root.position.y += give * 0.62 - 0.12 * run.pace * (1.0 - _air) + 0.03 * _air
+	var tall: float = 1.0 + give * 0.28 + breath
+	body.scale = Vector3(2.0 - tall, tall, 2.0 - tall)
+	var key: PushCycle.Pose = _key
+	var bend: float = key.bend * _stick_work
+	var lean: float = -0.20 - 0.14 * run.pace + 0.25 * _air - bend + 0.35 * minf(give, 0.0)
+	if home:
+		lean = -0.06
+	_lean = lerpf(_lean, lean, 1.0 - exp(-22.0 * delta))
+	body.position = Vector3.ZERO
+	# The upper body turns into a bend a little, and the head looks further ahead.
+	body.rotation = Vector3(_lean, seat.sideways - bank * 0.18, -bank * 0.35)
+	_person.head.rotation = Vector3(-_lean * 0.75 + _pitch * 0.4 + breath, -seat.sideways * 0.9 - bank * 0.38, bank * 0.25)
+	var wave: float = 0.75 * maxf(0.0, sin(_clock * 1.1)) if home else 0.0
+	var inwards: Transform3D = _person.to_body(_person_root.transform)
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		var hand: Vector3 = Vector3(side * 0.74, 0.50 + breath, -0.24)
+		# The arms go up for balance in the air. At home one of them waves.
+		hand = hand.lerp(Vector3(side * 1.00, 1.16 + 0.10 * sin(_clock * 7.0 + side), -0.12), _air)
+		if i == 1:
+			hand = hand.lerp(Vector3(0.92 + 0.12 * sin(_clock * 8.0), 1.42, -0.16), smoothstep(0.0, 0.6, wave))
+		# Set against the ride, so that both sticks reach the ice even when the body is turned, as on a board.
+		var working: Vector3 = inwards * (_person_root.position + Vector3(side * key.hand.x, key.hand.y, key.hand.z))
+		_hands[i] = hand.lerp(working, _stick_work)
+	_pose_flight(bank)
 
 
 ## Body flat, face forward, one fist ahead and one arm back.
 func _pose_flight(bank: float) -> void:
+	if _lie <= 0.0:
+		return
 	var body: Node3D = _person.body
 	var breathe: float = 0.05 * sin(_clock * 3.1)
 	body.rotation = body.rotation.lerp(Vector3(-PI / 2 + 0.16 + breathe, 0.0, 0.0), _lie)
 	# Turn around the middle of the body, not around the feet.
 	var middle: Vector3 = Vector3(0.0, 0.8, 0.0)
 	body.position = (middle - body.basis * middle) * _lie
-	_person.head.rotation = _person.head.rotation.lerp(Vector3(1.15, -bank * 0.4, bank * 0.2), _lie)
-	_person.arms[0].rotation = _person.arms[0].rotation.lerp(Vector3(0.12, 0.0, -0.28), _lie)
-	_person.arms[1].rotation = _person.arms[1].rotation.lerp(Vector3(PI - 0.15, 0.0, 0.10), _lie)
-	for i: int in 2:
-		var kick: float = 0.10 * sin(_clock * 7.0 + PI * i)
-		var straight: float = -PI / 2 if _person.sitting else 0.0
-		_person.legs[i].rotation = Vector3((straight + kick) * _lie, 0.0, 0.0)
-	# Tail and scarf stream out behind.
-	if not _person.tail.is_empty():
-		_person.tail[0].rotation.x += 1.05 * _lie
-	_person.scarf[0].rotation.x += 1.0 * _lie
+	_person.head.rotation = _person.head.rotation.lerp(Vector3(0.95, -bank * 0.4, bank * 0.2), _lie)
+	_hands[0] = _hands[0].lerp(Vector3(-0.60, 0.20, 0.10), _lie)
+	_hands[1] = _hands[1].lerp(Vector3(0.70, 1.72, -0.34), _lie)
 
 
-func _pose(bank: float) -> void:
-	var tall: float = clampf(1.0 + _squash, 0.6, 1.3)
-	var crouch: float = 0.10 * run.pace
-	var sideways: float = 0.0
-	match _kind:
-		&"sled":
-			_person_root.position = Vector3(0, 0.42, 0.25)
-		&"board":
-			_person_root.position = Vector3(0, 0.78 - crouch, 0)
-			sideways = -1.05
-		_:
-			_person_root.position = Vector3(0, 0.78 - crouch, 0.05)
-	var body: Node3D = _person.body
-	body.scale = Vector3(2.0 - tall, tall, 2.0 - tall).lerp(Vector3.ONE, 0.25)
-	body.rotation = Vector3(-0.20 - 0.14 * run.pace + 0.25 * _air, sideways, -bank * 0.35)
-	_person.head.rotation = Vector3(0.12 + _pitch * 0.4, -sideways * 0.9 - bank * 0.35, bank * 0.25)
-	var cheer: float = maxf(_air, 0.75 * maxf(0.0, sin(_clock * 2.2)) if run.state == SlopeRun.State.HOME else 0.0)
+## The feet stay on the ride, whatever the body does. In the flight they stream out behind.
+func _place_feet() -> void:
+	var inwards: Transform3D = _person.to_body(_person_root.transform)
 	for i: int in 2:
 		var side: float = -1.0 if i == 0 else 1.0
-		var wave: float = sin(_clock * 16.0 + side) * 0.14 * _air
-		var lift: float = cheer if _air > 0.05 or i == 1 else 0.0
-		_person.arms[i].rotation = Vector3(-0.9 + 0.5 * lift, 0.0, side * (0.55 + 1.35 * lift + wave))
-	_sway(_person.tail, 9.0, 0.16, -bank * 0.35, -0.10 - 0.25 * _air)
-	_sway(_person.scarf, 21.0 if run.pace > 0.02 else 5.0, 0.24, -bank * 0.25, 0.05 - 0.30 * _air + (0.35 if run.pace <= 0.02 else 0.0))
-	_pose_flight(bank)
-
-
-## Bends a chain of parts like cloth in the wind.
-func _sway(chain: Array[Node3D], rate: float, size: float, side: float, lift: float) -> void:
-	for i: int in chain.size():
-		var wave: float = sin(_clock * rate - i * 1.1) * size
-		chain[i].rotation = Vector3(lift + wave * 0.6, side + wave, 0.0)
+		var foot: Transform3D = inwards * _person.seat.feet[i]
+		var knee: Vector3 = _person.seat.knees
+		if _lie > 0.0:
+			var kick: float = 0.10 * sin(_clock * 7.0 + PI * i)
+			foot = foot.orthonormalized().interpolate_with(Transform3D(Basis(Vector3.RIGHT, -0.9), Vector3(side * 0.20, -0.52, 0.06 + kick)), _lie)
+			knee = knee.lerp(Vector3(0.1, 0.0, -1.0), _lie)
+		_person.step_on(i, foot, knee)
 
 
 ## The rider is thrown off to the side, towards the camera, tumbles in the snow and ends up sitting with stars around the head.
 func _start_fall() -> void:
 	_lie = 0.0
 	_place_vehicle()
+	run.stick_hits.clear()
+	run.hand_hits.clear()
+	for group: Node3D in _snow:
+		group.visible = false
+	for stick: Node3D in _sticks:
+		stick.visible = false
+	_foot_place = [_person.legs[0].foot(), _person.legs[1].foot()]
 	_fall = 0.0
 	_fall_speed = Vector3(run.rider.crash_side * clampf(run.crash_speed * 0.26, 7.5, 12.0), 8.0, 3.5)
-	_stars = ShapeKit.group(_person.head, Vector3(0, 0.95, 0))
+	_stars = ShapeKit.group(_person.head, Vector3(0, 1.38, 0))
 	for i: int in 5:
 		var a: float = TAU * i / 5.0
 		ShapeKit.add(_stars, ShapeKit.ball(0.10), Color(1.0, 0.82, 0.25), Vector3(cos(a), 0, sin(a)) * 0.75)
@@ -210,7 +392,7 @@ func _step_fall(delta: float) -> void:
 	_fall_speed.z *= exp(-1.6 * delta)
 	_person_root.position += _fall_speed * delta
 	var place: Vector3 = _person_root.position
-	var ground: float = run.terrain.height(position.x + place.x, run.view_distance - place.z) - position.y + (0.10 if _kind == &"sled" else 0.62)
+	var ground: float = run.terrain.height(position.x + place.x, run.view_distance - place.z) - position.y + 0.24
 	if place.y < ground:
 		_person_root.position.y = ground
 		if _fall_speed.y < -3.0:
@@ -220,8 +402,18 @@ func _step_fall(delta: float) -> void:
 	run.fallen_spots = Vector4(position.x + place.x, -place.z, position.x + _vehicle.position.x, -_vehicle.position.z)
 	var tumble: float = smoothstep(0.0, 1.15, _fall)
 	_person_root.rotation = Vector3(-TAU * 2.0 * tumble, PI * 0.85 * tumble, 0.0)
+	# Arms and legs fly about, and then the rider sits in the snow.
+	var soft: float = 1.0 - exp(-14.0 * delta)
+	_person.body.transform = _person.body.transform.orthonormalized().interpolate_with(Transform3D(Basis(Vector3.RIGHT, 0.10 * tumble), Vector3.ZERO), soft)
+	_person.head.rotation = _person.head.rotation.lerp(Vector3(-0.08, 0.0, 0.18 * sin(_clock * 5.0) * tumble), soft)
+	var loose: float = 1.0 - tumble
 	for i: int in 2:
-		_person.arms[i].rotation = Vector3(0.0, 0.0, (-1.0 if i == 0 else 1.0) * lerpf(2.2 + sin(_clock * 22.0) * 0.4, 0.5, tumble))
+		var side: float = -1.0 if i == 0 else 1.0
+		var flail: float = sin(_clock * 13.0 + side * 1.4) * loose
+		_hands[i] = _hands[i].lerp(Vector3(side * (0.80 + 0.15 * loose), 0.22 + (1.15 + 0.35 * flail) * loose, -0.12 + 0.3 * flail), soft)
+		_person.reach(i, _hands[i])
+		_foot_place[i] = _foot_place[i].lerp(Vector3(side * (0.34 + 0.12 * loose), 0.02 - 0.42 * loose, -0.62 + 0.40 * loose + 0.25 * flail), soft)
+		_person.step_on(i, Transform3D(Basis(Vector3.RIGHT, 1.15 * tumble), _foot_place[i]), Vector3(0.4, 0.5, -1.0))
+	_person.trail(delta, _clock, 0.0, 0.6 * tumble, 0.0)
 	_stars.scale = Vector3.ONE * maxf(0.01, smoothstep(1.0, 1.3, _fall))
 	_stars.rotation.y = _clock * 4.0
-	_person.head.rotation.z = 0.18 * sin(_clock * 5.0) * tumble

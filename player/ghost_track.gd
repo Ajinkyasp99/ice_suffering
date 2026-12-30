@@ -7,6 +7,8 @@ extends RefCounted
 const STEP: float = 0.1
 ## Places that fit, which is 20 minutes. A longer ride keeps its first part.
 const MOST: int = 12000
+## Raise this when the speeds change, so that ghosts recorded at the old speeds are dropped.
+const PACE: int = 2
 ## Values of one place: x, y, distance, turn of a flip, and 1 while flying with the jetpack.
 const SIZE: int = 5
 ## Saved as whole centimetres, and thousandths for the turn.
@@ -41,7 +43,7 @@ func _init(slope_seed_: int, ride_: StringName, character_: StringName) -> void:
 ## A number that changes when anything about the hills, ramps or ice of a slope does.
 static func shape_of(slope_seed_: int) -> int:
 	var terrain: SlopeTerrain = SlopeTerrain.new(slope_seed_)
-	var heights: PackedInt32Array = []
+	var heights: PackedInt32Array = [PACE]
 	for i: int in 24:
 		var jump: Vector3 = terrain.kicker(i + 1)
 		var along: float = 53.0 * i

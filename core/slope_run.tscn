@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://ui/game_ui.gd" id="ui"]
 [ext_resource type="Shader" path="res://vfx/shaders/solid.gdshader" id="solid"]
 [ext_resource type="Script" path="res://vfx/speed_lines.gd" id="lines"]
+[ext_resource type="Shader" path="res://vfx/shaders/powder.gdshader" id="powder"]
 [ext_resource type="Script" path="res://core/quality.gd" id="quality"]
 [ext_resource type="Script" path="res://pickups/coin_view.gd" id="coins"]
 [ext_resource type="Script" path="res://track/sign_view.gd" id="signs"]
@@ -26,20 +27,16 @@
 background_mode = 1
 background_color = Color(0.735, 0.875, 0.955, 1)
 
-[sub_resource type="ShaderMaterial" id="clump"]
-shader = ExtResource("solid")
-shader_parameter/tint = Color(1, 1, 1, 1)
+[sub_resource type="ShaderMaterial" id="grain"]
+shader = ExtResource("powder")
 
-[sub_resource type="SphereMesh" id="ball"]
-material = SubResource("clump")
-radius = 0.5
-height = 1.0
-radial_segments = 7
-rings = 3
+[sub_resource type="QuadMesh" id="quad"]
+material = SubResource("grain")
 
 [sub_resource type="MultiMesh" id="spray_mesh"]
 transform_format = 1
-mesh = SubResource("ball")
+use_colors = true
+mesh = SubResource("quad")
 
 [node name="SlopeRun" type="Node3D"]
 physics_interpolation_mode = 2

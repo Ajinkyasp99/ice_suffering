@@ -26,3 +26,22 @@ func test_joined_shapes_keep_place_and_colour() -> void:
 	check(low[Color.BLUE].is_equal_approx(Vector3(-1, 3.5, -0.5)) and high[Color.BLUE].is_equal_approx(Vector3(1, 4.5, 0.5)), "the blue box is in place")
 	check_equal((arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size(), 72, "both boxes have all their triangles")
 	root.free()
+
+
+func test_every_character_has_a_whole_model() -> void:
+	for character: CharacterDef in Profile.shared().catalog.characters:
+		var model: CharacterMesh = load("res://player/models/%s.res" % character.id) as CharacterMesh
+		check(model != null, "%s has a model, see tools/bake_characters.sh" % character.id)
+		if model == null:
+			continue
+		for name: String in ["body", "head", "eyes", "arm_l", "fore_l", "hand_l", "arm_r", "fore_r", "hand_r", "leg_l", "shin_l", "foot_l", "leg_r", "shin_r", "foot_r", "scarf_0"]:
+			check(model.bones.has(StringName(name)), "%s has the bone %s" % [character.id, name])
+		var arrays: Array = model.mesh.surface_get_arrays(0)
+		var faces: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		check(faces.size() / 3 < 18000, "%s has %d triangles" % [character.id, faces.size() / 3])
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var loose: int = 0
+		for i: int in range(0, weights.size(), 4):
+			if absf(weights[i] + weights[i + 1] + weights[i + 2] + weights[i + 3] - 1.0) > 0.01:
+				loose += 1
+		check_equal(loose, 0, "%s: points that no bone holds" % character.id)

@@ -145,6 +145,11 @@ func _build() -> void:
 	_launch_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_launch_area.gui_input.connect(_on_launch_input)
 	add_child(_launch_area)
+	# Frost covers the whole screen, under everything that is read.
+	var frost: FrostView = FrostView.new()
+	add_child(frost)
+	run.big_landing.connect(frost.splash)
+	run.state_changed.connect(frost.clear)
 	_safe = Control.new()
 	_safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_safe)
@@ -226,7 +231,7 @@ func _build_keys() -> void:
 	_safe.add_child(_keys)
 	var line: HBoxContainer = UiKit.row(8)
 	_keys.add_child(line)
-	for part: Array in [[["Space"], "Ride"], [["A", "D"], "Steer"], [["W"], "Hop, back flip"], [["S"], "Front flip"]]:
+	for part: Array in [[["Space"], "Ride, hop"], [["A", "D"], "Steer"], [["W"], "Faster, back flip"], [["S"], "Slow down, front flip"]]:
 		for key: String in part[0]:
 			var cap: PanelContainer = UiKit.panel(UiKit.SNOW, 7, 0)
 			var style: StyleBoxFlat = cap.get_theme_stylebox("panel") as StyleBoxFlat

@@ -132,7 +132,7 @@ func test_avalanche_catches_only_the_slow() -> void:
 		wall.escaped.connect(func() -> void: seen.append("escaped"))
 		wall.caught.connect(func() -> void: seen.append("caught"))
 		rider.distance = wall.next_start() + 1.0
-		for i: int in 60 * 20:
+		for i: int in roundi((Avalanche.SECONDS + 4.0) / TICK):
 			rider.forward_speed = rider.plain_cruise() + extra
 			wall.step(TICK, rider)
 		check_equal(seen, ["started", "caught" if extra == 0.0 else "escaped"] as Array[String], "%.0f m/s above the cruising speed" % extra)

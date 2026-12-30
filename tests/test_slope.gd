@@ -48,7 +48,7 @@ func test_never_below_the_snow() -> void:
 
 
 func test_airtime_share_and_length() -> void:
-	for speed: float in [40.0, 48.0, 64.0]:
+	for speed: float in [23.0, 27.0, 32.0]:
 		var air: float = 0.0
 		var longest: Array[float] = [0.0]
 		var jumps: Array[int] = [0]
@@ -64,7 +64,7 @@ func test_airtime_share_and_length() -> void:
 			air += rider.total_air_seconds
 		print("     airtime at %.0f m/s: %.0f%% of the run, %.1f real jumps a minute, longest %.1f s" % [speed, air / 6.0, jumps[0] / 10.0, longest[0]])
 		check(air / 600.0 > 0.1 and air / 600.0 < 0.6, "airborne %.0f%% of the time at %.0f m/s" % [air / 6.0, speed])
-		check(longest[0] < 5.5, "longest flight %.1f s at %.0f m/s" % [longest[0], speed])
+		check(longest[0] < 6.0, "longest flight %.1f s at %.0f m/s" % [longest[0], speed])
 
 
 func test_hills_launch_at_any_frame_rate() -> void:
@@ -128,7 +128,7 @@ func test_speed_never_drops_below_the_start() -> void:
 			rider.steer = clampf((terrain.path_x(rider.distance + 20.0) + 14.0 * sin(i * 0.004) - rider.x) / 5.0, -1.0, 1.0)
 			before = rider.forward_speed
 			rider.step(TICK)
-			if i > 60 * 4:
+			if i > roundi((_tuning.start_seconds + 0.5) / TICK):
 				slowest = minf(slowest, rider.forward_speed)
 				hardest_loss = maxf(hardest_loss, (before - rider.forward_speed) / TICK)
 		check(slowest >= _tuning.cruise_speed - 0.5, "seed %d: slowest %.1f m/s over two minutes" % [seed_value, slowest])
@@ -181,7 +181,7 @@ func test_start_is_gentle_and_speed_upgrades_help() -> void:
 			hardest = maxf(hardest, rider.forward_speed - before)
 			before = rider.forward_speed
 		check(hardest / TICK < 24.0, "no push: at most %.1f m/s each second" % (hardest / TICK))
-		check(rider.forward_speed > last + 2.0, "power %.1f reaches %.1f m/s" % [power, rider.forward_speed])
+		check(rider.forward_speed > last + 1.0, "power %.1f reaches %.1f m/s" % [power, rider.forward_speed])
 		last = rider.forward_speed
 
 
@@ -253,6 +253,137 @@ func test_a_quick_pull_down_dives() -> void:
 		input.drag(0, Vector2(500, 900 + i * 22), 1000.0)
 	check_equal(dives[0], 1, "dives from one pull")
 	input.free()
+
+
+func test_brake_slows_down_softly_and_speed_comes_back() -> void:
+	for seed_value: int in 5:
+		var terrain: SlopeTerrain = SlopeTerrain.new(seed_value)
+		var rider: SlopeRider = SlopeRider.new(_tuning, terrain)
+		rider.start(1.0)
+		_ride(rider, terrain, 10.0)
+		var fast: float = rider.forward_speed
+		rider.braking = true
+		rider.diving = true
+		var hardest: float = _ride(rider, terrain, 6.0)
+		check(rider.forward_speed < _tuning.brake_speed + 3.0, "seed %d: brakes from %.1f to %.1f m/s" % [seed_value, fast, rider.forward_speed])
+		check(rider.forward_speed >= _tuning.brake_speed - 0.01, "seed %d: never stops" % seed_value)
+		check(hardest <= _tuning.brake_push * TICK + 0.01, "seed %d: no jolt (%.2f m/s in a tick)" % [seed_value, hardest])
+		rider.braking = false
+		rider.diving = false
+		_ride(rider, terrain, 5.0)
+		check(rider.forward_speed >= _tuning.cruise_speed - 0.5, "seed %d: back to %.1f m/s" % [seed_value, rider.forward_speed])
+
+
+func test_brake_works_from_the_start_and_not_in_the_air() -> void:
+	var terrain: SlopeTerrain = SlopeTerrain.new(2)
+	var rider: SlopeRider = SlopeRider.new(_tuning, terrain)
+	rider.start(1.0)
+	rider.braking = true
+	_ride(rider, terrain, 5.0)
+	check(rider.forward_speed > _tuning.roll_speed and rider.forward_speed < _tuning.brake_speed + 3.0, "held from the start: %.1f m/s" % rider.forward_speed)
+	rider = _rider(2, 25.0)
+	rider.step(TICK)
+	rider.hop()
+	rider.braking = true
+	var before: float = rider.forward_speed
+	for i: int in 10:
+		rider.step(TICK)
+	check(not rider.grounded and before - rider.forward_speed < 1.0, "no brake in the air")
+
+
+func test_pushing_goes_faster_softly_and_fades_back() -> void:
+	for seed_value: int in 5:
+		var terrain: SlopeTerrain = SlopeTerrain.new(seed_value)
+		var rider: SlopeRider = SlopeRider.new(_tuning, terrain)
+		var other: SlopeRider = SlopeRider.new(_tuning, terrain)
+		rider.start(1.0)
+		other.start(1.0)
+		_ride(rider, terrain, 12.0)
+		_ride(other, terrain, 12.0)
+		rider.sprinting = true
+		var gained: float = 0.0
+		var hardest: float = 0.0
+		for i: int in roundi(5.0 / TICK):
+			var before: float = rider.effort
+			_ride(rider, terrain, TICK)
+			_ride(other, terrain, TICK)
+			hardest = maxf(hardest, rider.effort - before)
+		gained = rider.distance - other.distance
+		check(gained > 13.0, "seed %d: %.0f m further after 5 s of pushing" % [seed_value, gained])
+		check(hardest <= _tuning.push_gain * TICK + 0.001, "seed %d: no jolt" % seed_value)
+		rider.sprinting = false
+		_ride(rider, terrain, 6.0)
+		check_near(rider.effort, 0.0, 0.001, "seed %d: the extra speed is gone again" % seed_value)
+
+
+func test_a_short_press_gives_one_push_and_the_brake_ends_it() -> void:
+	var terrain: SlopeTerrain = SlopeTerrain.new(2)
+	var rider: SlopeRider = SlopeRider.new(_tuning, terrain)
+	rider.start(1.0)
+	_ride(rider, terrain, 12.0)
+	rider.push()
+	var most: float = 0.0
+	for i: int in roundi(4.0 / TICK):
+		_ride(rider, terrain, TICK)
+		most = maxf(most, rider.effort)
+	check(most > 2.0 and most <= _tuning.push_speed, "one press adds %.1f m/s" % most)
+	check(not rider.is_pushing() and rider.effort < 0.001, "and it fades")
+	rider.sprinting = true
+	_ride(rider, terrain, 2.0)
+	rider.braking = true
+	_ride(rider, terrain, 0.1)
+	check_near(rider.effort, 0.0, 0.001, "the brake wins")
+
+
+func test_push_up_and_hold_goes_faster_unless_it_was_a_flip() -> void:
+	for flip: bool in [false, true]:
+		var input: SteerInput = SteerInput.new()
+		input.tuning = _tuning
+		if flip:
+			input.hop_pressed.connect(input.flick_was_a_flip)
+		input.press(0, Vector2(500, 900))
+		for i: int in 12:
+			input._process(TICK)
+			input.drag(0, Vector2(500, 900 - i * 22), 1000.0)
+		for i: int in 60:
+			input._process(TICK)
+		input.drag(0, Vector2(505, 658), 1000.0)
+		_settle(input)
+		check_equal(input.sprinting, not flip, "faster while holding, flip %s" % flip)
+		input.release(0)
+		_settle(input)
+		check(not input.sprinting, "letting go ends it")
+		input.free()
+
+
+## Follows the path. Returns the most speed lost in one step.
+func _ride(rider: SlopeRider, terrain: SlopeTerrain, seconds: float) -> float:
+	var hardest: float = 0.0
+	for i: int in roundi(seconds / TICK):
+		rider.steer = clampf((terrain.path_x(rider.distance + 20.0) - rider.x) / 5.0, -1.0, 1.0)
+		var before: float = rider.forward_speed
+		rider.step(TICK)
+		hardest = maxf(hardest, before - rider.forward_speed)
+	return hardest
+
+
+func test_pull_down_and_hold_brakes_unless_it_was_a_flip() -> void:
+	for flip: bool in [false, true]:
+		var input: SteerInput = SteerInput.new()
+		input.tuning = _tuning
+		if flip:
+			input.dive_pressed.connect(input.pull_was_a_flip)
+		input.press(0, Vector2(500, 900))
+		for i: int in 12:
+			input._process(TICK)
+			input.drag(0, Vector2(500, 900 + i * 22), 1000.0)
+		_settle(input)
+		check(input.diving, "the pull dives")
+		check_equal(input.braking, not flip, "brake while holding, flip %s" % flip)
+		input.release(0)
+		_settle(input)
+		check(not input.braking, "letting go ends it")
+		input.free()
 
 
 func test_steering_feels_the_same_on_snow_ice_and_air() -> void:
