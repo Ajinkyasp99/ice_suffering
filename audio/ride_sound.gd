@@ -12,6 +12,7 @@ func _ready() -> void:
 	_box = SoundBox.of(self)
 	var rider: SlopeRider = run.rider
 	run.coins.collected.connect(func(_slot: int) -> void: _box.coin())
+	run.stick_planted.connect(func() -> void: _box.play("land", randf_range(1.9, 2.3), 0.16))
 	run.hopped.connect(func() -> void: _box.play("hop", randf_range(0.95, 1.05), 0.7))
 	run.flips.started.connect(func(way: int) -> void: _box.play("flip", 1.0 if way > 0 else 1.15, 0.8))
 	run.flips.scored.connect(func(_way: int, chain: int) -> void: _box.play("goal", 1.0 + 0.12 * (chain - 1), 0.45))

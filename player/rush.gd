@@ -11,8 +11,8 @@ const FLIP: float = 0.25
 const CLOSE_CALL: float = 0.14
 const AIR_SECOND: float = 0.02
 ## Extra cruising speed in m/s, and how quickly it comes and goes.
-const SPEED: float = 9.0
-const SPEED_EASE: float = 8.0
+const SPEED: float = 4.5
+const SPEED_EASE: float = 4.0
 
 ## 0 to 1.
 var fill: float = 0.0

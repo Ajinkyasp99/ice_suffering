@@ -10,13 +10,13 @@ signal caught
 const FIRST: float = 3300.0
 const EVERY: float = 4300.0
 const SPREAD: float = 500.0
-const SECONDS: float = 14.0
+const SECONDS: float = 28.0
 const START_GAP: float = 52.0
 ## The wall never falls further behind than this, so that it stays a threat.
 const MOST_GAP: float = 62.0
 ## Faster than the plain cruising speed by this much, in m/s.
-## A rider who stays on the ice gains about 3.5 on the wall, one beside it only 1. So the ice saves.
-const PUSH: float = 5.4
+## A rider who stays on the ice loses little ground to the wall, one beside it loses much more. So the ice saves.
+const PUSH: float = 2.7
 
 ## Metres between the wall and the rider.
 var gap: float = START_GAP

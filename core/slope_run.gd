@@ -14,6 +14,14 @@ signal sign_reached(kind: StringName)
 ## Took off from the lip of a ramp.
 signal ramp_jumped
 signal hopped
+## The ice sticks went into the ice.
+signal stick_planted
+## The rider breathed out, here.
+signal breathed(mouth: Vector3)
+## Snow flew off the fur, here.
+signal shed(place: Vector3)
+## Landed from a very long jump.
+signal big_landing
 ## Passed something solid with less than a metre to spare. Counts all of this run.
 signal close_call(count: int)
 ## Went past the best distance for the first time.
@@ -53,6 +61,10 @@ var crash_speed: float = 0.0
 ## How far a fall has started, 0 to 1, and where the rider (x, metres ahead) and the empty ride lie. For shadows.
 var fallen: float = 0.0
 var fallen_spots: Vector4 = Vector4.ZERO
+## Where the ice sticks are in the ice right now, for the powder. Set by the rider view.
+var stick_hits: PackedVector3Array = []
+## Where a hand drags on the ice right now, for the powder. Set by the rider view.
+var hand_hits: PackedVector3Array = []
 ## Set while a menu other than home is open, so that a press does not start a run.
 var locked: bool = false
 
@@ -114,11 +126,19 @@ func _ready() -> void:
 		if rider.hop():
 			hopped.emit()
 			Trace.write("hop")
+		elif flips.start(1, rider) or flips.direction != 0:
+			_input.flick_was_a_flip())
+	_input.push_pressed.connect(func() -> void:
+		if state != State.RIDING:
+			return
+		if rider.grounded:
+			rider.push()
+			Trace.write("push")
 		else:
 			flips.start(1, rider))
 	_input.dive_pressed.connect(func() -> void:
-		if state == State.RIDING:
-			flips.start(-1, rider))
+		if state == State.RIDING and (flips.start(-1, rider) or flips.direction != 0):
+			_input.pull_was_a_flip())
 	flips.started.connect(func(way: int) -> void: Trace.write("flip %s" % ("back" if way > 0 else "front")))
 	rider.launched.connect(_on_left_ground)
 	rider.landed.connect(func(_impact: float, seconds: float) -> void:
@@ -182,6 +202,8 @@ func _physics_process(delta: float) -> void:
 	if state == State.RIDING:
 		rider.steer = _input.steer
 		rider.diving = _input.diving
+		rider.braking = _input.braking
+		rider.sprinting = _input.sprinting
 		rider.step(delta)
 		flips.step(delta, rider)
 		_track.record(rider, flips.view_turn(1.0))

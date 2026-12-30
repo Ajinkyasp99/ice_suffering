@@ -37,6 +37,14 @@ var extra_speed: float = 0.0
 ## Input: -1 full left to 1 full right.
 var steer: float = 0.0
 var diving: bool = false
+## Input: slow down. Only works on the snow.
+var braking: bool = false
+## How hard the brake grips, 0 to 1.
+var brake: float = 0.0
+## Input: push harder and go faster. Only works on the snow.
+var sprinting: bool = false
+## Extra speed in m/s from the player's own pushing.
+var effort: float = 0.0
 
 var _tuning: Tuning
 var _terrain: SlopeTerrain
@@ -44,6 +52,8 @@ var _start_left: float = 0.0
 var _power: float = 1.0
 ## Follows on_ice softly, so that crossing the edge of the ice is not a jerk.
 var _ice_part: float = 0.0
+## Seconds left of the push that a short press gives.
+var _push_left: float = 0.0
 ## Sideways push in m/s each second, and how quickly the ride answers. Both change softly.
 var _push: float = 0.0
 var _answer: float = 0.0
@@ -84,10 +94,21 @@ func hop() -> bool:
 	return true
 
 
-## The speed that the ride always returns to. It only ever grows during a run.
+## A short press: one push, even when the key is let go at once.
+func push() -> void:
+	if grounded and not finished:
+		_push_left = _tuning.push_seconds
+
+
+## The player is making the rider push.
+func is_pushing() -> bool:
+	return sprinting or _push_left > 0.0
+
+
+## The speed that the ride always returns to. It only ever grows during a run, apart from the player's own pushing.
 func cruise() -> float:
 	_ice_part = lerpf(_ice_part, on_ice, 0.03) if grounded else _ice_part
-	return minf(plain_cruise() + _tuning.ice_speed * _ice_part + extra_speed, _tuning.speed_cap)
+	return minf(plain_cruise() + _tuning.ice_speed * _ice_part + extra_speed + effort, _tuning.speed_cap)
 
 
 ## The cruising speed on snow, with no help from ice or Rush.
@@ -147,10 +168,38 @@ func _step_jet(delta: float) -> void:
 func _step_speed(delta: float) -> void:
 	if jet_left > 0.0:
 		on_ice = 0.0
+		brake = 0.0
+		effort = 0.0
+		_push_left = 0.0
 		forward_speed = move_toward(forward_speed, maxf(_tuning.jet_speed, forward_speed), _tuning.jet_push * delta)
 		return
 	on_ice = _terrain.ice(x, distance) if grounded else 0.0
+	brake = move_toward(brake, 1.0, delta / _tuning.brake_ease) if braking and grounded else 0.0
+	var gained: float = 0.0
+	if brake > 0.0:
+		effort = 0.0
+		_push_left = 0.0
+	elif grounded:
+		# In the air there is nothing to push against, so the speed from before is kept.
+		var working: bool = is_pushing()
+		var before: float = effort
+		effort = move_toward(effort, _tuning.push_speed if working else 0.0, (_tuning.push_gain if working else _tuning.push_fade) * delta)
+		gained = maxf(0.0, effort - before)
+		if working:
+			# Pushing also ends the slow start.
+			_start_left = 0.0
+		_push_left = maxf(0.0, _push_left - delta)
 	var goal: float = cruise()
+	# A push adds its speed at once, also when a hill has made the ride faster than cruising. Tapping again and again
+	# cannot pile it up, because it stops one push above the cruising speed.
+	forward_speed = minf(forward_speed + gained, maxf(forward_speed, minf(goal + _tuning.push_speed, _tuning.speed_cap)))
+	if brake > 0.0:
+		_start_left = 0.0
+		if forward_speed < _tuning.brake_speed:
+			forward_speed = minf(_tuning.brake_speed, forward_speed + _tuning.catch_up * delta)
+		else:
+			forward_speed -= minf(_tuning.brake_push, (forward_speed - _tuning.brake_speed) * 3.0) * brake * delta
+		return
 	if _start_left > 0.0:
 		_start_left -= delta
 		var part: float = 1.0 - maxf(_start_left, 0.0) / _tuning.start_seconds
@@ -169,7 +218,7 @@ func _step_side(delta: float) -> void:
 	var response: float = lerpf(_tuning.steer_response, _tuning.ice_steer_response, on_ice) if grounded else _tuning.jet_steer_response if jet_left > 0.0 else _tuning.air_steer_response
 	_answer = lerpf(_answer, response, 1.0 - exp(-delta / 0.12)) if _answer > 0.0 else response
 	# Steering fades out as the sled comes to rest.
-	var reach: float = _tuning.side_speed * smoothstep(0.0, 26.0, forward_speed)
+	var reach: float = _tuning.side_speed * smoothstep(0.0, 13.0, forward_speed)
 	var wanted: float = clampf(steer, -1.0, 1.0) * reach
 	# The banks at the edges push back, so the rider curves away from them.
 	var over: float = maxf(0.0, absf(x) - SlopeTerrain.HALF_WIDTH + 3.0)

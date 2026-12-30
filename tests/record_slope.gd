@@ -1,6 +1,6 @@
 extends SceneTree
 ## Plays the slope with a simple bot. Use with --write-movie.
-## Modes: home, gallery, or ride / fly / ice / flips / crash / tree / ghost / ghostfall, which take a ride and a character: tree comet ember.
+## Modes: home, gallery, or ride / fly / ice / flips / crash / tree / ghost / ghostfall / brake / sharp, which take a ride and a character: tree comet ember.
 
 
 class Bot extends Node:
@@ -12,6 +12,7 @@ class Bot extends Node:
 	var _time: float = 0.0
 	var _shown: int = -1
 	var _flew: bool = false
+	var _key_down: bool = false
 
 	func _physics_process(delta: float) -> void:
 		_time += delta
@@ -34,9 +35,20 @@ class Bot extends Node:
 			goal = run.coins.sky_x(run.rider.distance + 14.0)
 		if mode == "flips" and not run.rider.grounded:
 			run.flips.start(1 if int(run.rider.distance / 90.0) % 2 == 0 else -1, run.rider)
+		# Holds the real S key from 7 to 11 s.
+		if mode == "brake" and _key_down != (_time > 7.0 and _time < 11.0):
+			_key_down = not _key_down
+			var key: InputEventKey = InputEventKey.new()
+			key.keycode = KEY_S
+			key.physical_keycode = KEY_S
+			key.pressed = _key_down
+			Input.parse_input_event(key)
 		if mode == "tree":
 			goal = SlopeBot.next_obstacle(run.get_node("Scenery") as Scenery, run.rider)
 		input.steer = clampf((goal - run.rider.x) / 6.0, -1.0, 1.0)
+		# Full turns from one side to the other.
+		if mode == "sharp" and run.state == SlopeRun.State.RIDING:
+			input.steer = 1.0 if fmod(_time, 3.0) < 1.5 else -1.0
 
 	## Every shop item for a third of a second.
 	func _gallery() -> void:

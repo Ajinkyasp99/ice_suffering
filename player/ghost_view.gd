@@ -22,13 +22,13 @@ const MIDDLE: Vector3 = Vector3(0.0, 1.25, 0.0)
 @export var run: SlopeRun
 
 static var _material: ShaderMaterial
-## Ride id to mesh, and "character/kind of ride" to mesh. Built once, then used by the next rides too.
+## Ride id to mesh. Built once, then used by the next rides too.
 static var _rides: Dictionary[StringName, ArrayMesh] = {}
-static var _people: Dictionary[String, ArrayMesh] = {}
+static var _stick: ArrayMesh
 static var _arrow: ArrayMesh
 
 var _ride: MeshInstance3D
-var _person: MeshInstance3D
+var _person: Node3D
 var _marker: MeshInstance3D
 var _sitting_at: Vector3
 var _lie: float = 0.0
@@ -59,11 +59,8 @@ func _build(ride: RideDef, character: CharacterDef) -> void:
 		var root: Node3D = Node3D.new()
 		RideModel.build(root, ride)
 		_rides[ride.id] = _mesh_of(root)
-	var key: String = "%s/%s" % [character.id, ride.kind]
-	if not _people.has(key):
-		_people[key] = _person_mesh(character, ride.kind)
 	_ride = _show_mesh(_rides[ride.id])
-	_person = _show_mesh(_people[key])
+	_add_person(character, ride.kind)
 	if _arrow == null:
 		var root: Node3D = Node3D.new()
 		ShapeKit.add(root, ShapeKit.cone(0.0, 0.8, 0.5), Color.BLACK)
@@ -72,22 +69,22 @@ func _build(ride: RideDef, character: CharacterDef) -> void:
 	_marker = _show_mesh(_arrow)
 	# Stays upright over the ghost through every flip.
 	_marker.top_level = true
-	_sitting_at = Vector3(0, 0.42, 0.25) if ride.kind == &"sled" else Vector3(0, 0.72, 0.0)
 
 
-## The rider in one fixed pose: leaning forward, arms out, scarf in the wind.
-static func _person_mesh(character: CharacterDef, kind: StringName) -> ArrayMesh:
-	var root: Node3D = Node3D.new()
-	var model: CharacterModel = CharacterModel.new(root, character, kind, false)
-	var sideways: float = -1.05 if kind == &"board" else 0.0
-	model.body.rotation = Vector3(-0.28, sideways, 0.0)
-	model.head.rotation = Vector3(0.12, -sideways * 0.9, 0.0)
+## The rider in one fixed pose: leaning forward, a stick in each hand, scarf in the wind.
+func _add_person(character: CharacterDef, kind: StringName) -> void:
+	_person = ShapeKit.group(self)
+	var model: CharacterModel = CharacterModel.new(_person, character, kind, _material)
+	_sitting_at = model.seat.body
+	model.pose_still(Transform3D(Basis.IDENTITY, _sitting_at))
+	if _stick == null:
+		var root: Node3D = Node3D.new()
+		ShapeKit.add(root, ShapeKit.capsule(0.035, 1.4), CharacterModel.DARK, Vector3(0, 0.6, 0))
+		ShapeKit.merge(root)
+		_stick = _mesh_of(root)
 	for i: int in 2:
-		model.arms[i].rotation = Vector3(-0.8, 0.0, (-1.0 if i == 0 else 1.0) * 0.75)
-	for i: int in model.scarf.size():
-		model.scarf[i].rotation = Vector3(0.08 * sin(i * 1.7), 0.10 * sin(i * 1.1), 0.0)
-	ShapeKit.merge(root)
-	return _mesh_of(root)
+		var way: Vector3 = Vector3(-0.2 if i == 0 else 0.2, -0.55, 0.85).normalized()
+		_show_mesh(_stick, _person).transform = Transform3D(Basis(Quaternion(Vector3.UP, way)), model.grip(i, Transform3D.IDENTITY))
 
 
 static func _mesh_of(root: Node3D) -> ArrayMesh:
@@ -96,12 +93,12 @@ static func _mesh_of(root: Node3D) -> ArrayMesh:
 	return made
 
 
-func _show_mesh(mesh: ArrayMesh) -> MeshInstance3D:
+func _show_mesh(mesh: ArrayMesh, parent: Node3D = self) -> MeshInstance3D:
 	var node: MeshInstance3D = MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = _material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(node)
+	parent.add_child(node)
 	return node
 
 

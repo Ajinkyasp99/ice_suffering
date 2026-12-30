@@ -45,6 +45,7 @@ var _shown_speed: float = 0.0
 var _note_left: float = 0.0
 var _loud_left: float = 0.0
 var _coin_bounce: float = 0.0
+var _brake_taught: bool = false
 
 
 func _ready() -> void:
@@ -72,7 +73,7 @@ static func warm_up(parent: Control) -> void:
 	if _warm:
 		return
 	_warm = true
-	var letters: String = "0123456789.,!+/ mkhs" + "".join(SIGN_TEXT.values()) + "Boost!Fly!Back flip!Front flips!New best!Goal done!Close call Shield brokenMagnetEscaped!Swipe up or down to flipJetpackin the airAvalanche behindRush"
+	var letters: String = "0123456789.,!+/ mkhs" + "".join(SIGN_TEXT.values()) + "Boost!Fly!Back flip!Front flips!New best!Goal done!Close call Shield brokenMagnetEscaped!Swipe up or down to flipPull down to slow downJetpackin the airAvalanche behindRush"
 	var box: Control = Control.new()
 	box.modulate.a = 0.012
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -212,14 +213,18 @@ func _connect() -> void:
 		if Profile.shared().runs < 6:
 			_say("Swipe up or down to flip" if UiKit.is_phone() else "Up or Down to flip"))
 	run.rider.landed.connect(func(_impact: float, seconds: float) -> void:
-		if seconds > 1.0 and _note_left < 0.4:
+		# Teach the brake once in each of the first runs.
+		if seconds > 0.4 and not _brake_taught and _note_left < 0.4 and Profile.shared().runs < 6:
+			_brake_taught = true
+			_say("Pull down to slow down" if UiKit.is_phone() else "Hold S or Down to slow down")
+		elif seconds > 1.0 and _note_left < 0.4:
 			_say("%.1f s in the air" % seconds))
 
 
 func _process(delta: float) -> void:
 	_shown_speed = lerpf(_shown_speed, run.rider.forward_speed, 1.0 - exp(-8.0 * delta))
 	_distance.text = "%s m" % UiKit.number(int(run.view_distance))
-	_speed.text = "%d km/h" % roundi(_shown_speed * 2.0)
+	_speed.text = "%d km/h" % roundi(_shown_speed * 3.6)
 	_coins.text = str(run.coins.taken)
 	_coin_bounce = move_toward(_coin_bounce, 0.0, delta / 0.2)
 	_coins.pivot_offset = _coins.size * 0.5
