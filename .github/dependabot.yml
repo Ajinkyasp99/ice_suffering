@@ -1,0 +1,15 @@
+# Opens a pull request when a build step has a new version. The versions are pinned to exact commits in the workflow.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+  # Tools on the developer's computer, not part of the game: security updates only.
+  - package-ecosystem: npm
+    directory: /tools/web
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0

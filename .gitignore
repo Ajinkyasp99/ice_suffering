@@ -8,3 +8,12 @@ build/
 *.idsig
 node_modules/
 .env
+.env.*
+tools/env.local.sh
+# Signing keys and passwords. Never put these in git.
+*.p12
+*.pfx
+*.pem
+*.key
+export_credentials.cfg
+google-services.json

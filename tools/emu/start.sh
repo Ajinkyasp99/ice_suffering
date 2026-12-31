@@ -2,6 +2,7 @@
 # Starts this game's own emulator at low priority. Usage: tools/emu/start.sh [gpu-mode] [restart]
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
+: "${EMU_HOST:?Set EMU_HOST in tools/env.local.sh to the SSH name of the PC with the emulator}"
 ssh -o BatchMode=yes "$EMU_HOST" bash -s -- "$EMU_DIR" "${1:-swangle}" "${2:-}" <<'REMOTE'
 set -euo pipefail
 dir="$HOME/$1"; gpu="$2"; avd=ice-suffering-emu; sdk="$HOME/Android/Sdk"

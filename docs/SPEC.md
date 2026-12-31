@@ -112,7 +112,7 @@ Music that adds layers as speed rises, plus wind, ice carving, coins, power-ups,
 - Works fully offline and collects no personal data.
 
 14. TESTING ON THE EMULATOR
-The Android emulator is on my PC. Connect with: ssh beeshi-ajinkya
+The Android emulator is on my PC. Connect with: ssh "$EMU_HOST" (the name is in tools/env.local.sh, which is not in git)
 If you are already running on that PC, skip SSH.
 - First, only look: check the running emulators with "adb devices" and "emulator -list-avds", then CPU type, GPU mode, free disk, JDK and Android SDK. Tell me what you find.
 - This PC may be shared. Do not stop, wipe or change emulators, services or files that you did not create. Always use "adb -s <serial>". Ask me before using sudo or installing system packages.

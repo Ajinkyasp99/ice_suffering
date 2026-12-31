@@ -4,6 +4,7 @@
 # A steps file is bash that can use: swipe <direction>, key <code>, shot <suffix>, pause <seconds>.
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
+: "${EMU_HOST:?Set EMU_HOST in tools/env.local.sh to the SSH name of the PC with the emulator}"
 name="${1:?output name}"; mode="${2:-vulkan}"; suffix=""; [[ $mode == gl ]] && suffix="-gl"
 steps=""; [[ -n ${3:-} ]] && steps="$(base64 -w0 "$3")"
 out="$ROOT/build/proof"; mkdir -p "$out"

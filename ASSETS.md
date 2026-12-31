@@ -1,5 +1,8 @@
 # Assets
 
+"Own work" is covered by `LICENSE`: all rights reserved. The engine is Godot (MIT). Every web export writes the texts
+of the engine and font licences to `licences.txt`, next to the game.
+
 | Asset | Source | Licence |
 |---|---|---|
 | `ui/fonts/Fredoka.ttf` | Google Fonts, The Fredoka Project Authors | SIL Open Font License 1.1, text in `ui/fonts/Fredoka-OFL.txt` |

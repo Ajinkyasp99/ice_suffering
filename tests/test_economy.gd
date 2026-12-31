@@ -138,6 +138,24 @@ func test_strange_values_are_cleaned() -> void:
 	check_equal(profile.levels[&"drift"], PackedInt32Array([10, 0, 0]), "levels")
 
 
+func test_values_of_the_wrong_kind_are_dropped() -> void:
+	var strange: Array = [[1], {"a": 1}, "many", null, true]
+	for value: Variant in strange:
+		_clean().write({
+			"coins": value, "best": value, "runs": value, "equipped": value, "owned": ["drift"], "character": value,
+			"characters": ["bruno"], "goals": value, "gift": value, "levels": value, "week": value, "week_best": value,
+		})
+		var profile: Profile = Profile.new(SaveStore.new(PATH))
+		check_equal([profile.coins, profile.best, profile.runs], [0, 0, 0], "numbers from %s" % [value])
+		check_equal(profile.owned, [&"timber", &"drift"] as Array[StringName], "rides are kept with %s" % [value])
+		check_equal(profile.owned_characters, [&"pip", &"bruno"] as Array[StringName], "characters are kept with %s" % [value])
+		check_equal(profile.level(Upgrades.KINDS[0], &"drift"), 0, "levels from %s" % [value])
+		_clean().write({"owned": ["drift"], "levels": {"drift": value}})
+		check_equal(Profile.new(SaveStore.new(PATH)).equipped, &"timber", "row of levels from %s" % [value])
+		_clean().write({"owned": ["drift"], "levels": {"drift": [value, 2, 1]}})
+		check_equal(Array(Profile.new(SaveStore.new(PATH)).levels.get(&"drift", PackedInt32Array())), [0, 2, 1], "one level from %s" % [value])
+
+
 func test_first_purchase_within_three_runs() -> void:
 	var worst: int = 0
 	var line: String = ""

@@ -203,9 +203,9 @@ func _commit() -> void:
 
 ## Reads a save without trusting it: unknown rides and impossible numbers are dropped.
 func _apply(data: Dictionary) -> void:
-	coins = maxi(0, int(data.get("coins", 0)))
-	best = maxi(0, int(data.get("best", 0)))
-	runs = maxi(0, int(data.get("runs", 0)))
+	coins = maxi(0, _whole(data.get("coins", 0)))
+	best = maxi(0, _whole(data.get("best", 0)))
+	runs = maxi(0, _whole(data.get("runs", 0)))
 	week = maxi(0, _whole(data.get("week", 0)))
 	week_best = maxi(0, _whole(data.get("week_best", 0)))
 	goals = Goals.new(data.get("goals"))
@@ -216,12 +216,12 @@ func _apply(data: Dictionary) -> void:
 		gift.last_day = maxi(0, _whole(saved_gift.get("day", 0)))
 	owned = _known(data.get("owned", []), catalog.rides[0].id, func(id: StringName) -> bool: return catalog.find_ride(id) != null)
 	owned_characters = _known(data.get("characters", []), catalog.characters[0].id, func(id: StringName) -> bool: return catalog.find_character(id) != null)
-	var saved_levels: Dictionary = data.get("levels", {})
+	var saved_levels: Dictionary = data["levels"] if data.get("levels") is Dictionary else {}
 	for id: StringName in owned:
-		var row: Array = saved_levels.get(String(id), [])
+		var row: Array = saved_levels[String(id)] if saved_levels.get(String(id)) is Array else []
 		var clean: PackedInt32Array = PackedInt32Array([0, 0, 0])
 		for i: int in mini(3, row.size()):
-			clean[i] = clampi(int(row[i]), 0, Upgrades.MAX_LEVEL)
+			clean[i] = clampi(_whole(row[i]), 0, Upgrades.MAX_LEVEL)
 		levels[id] = clean
 	var wanted: StringName = StringName(str(data.get("equipped", "")))
 	equipped = wanted if owned.has(wanted) else owned[0]

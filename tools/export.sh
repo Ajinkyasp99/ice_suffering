@@ -6,7 +6,7 @@ source "$(dirname "$0")/env.sh"
 what="${1:-all}"
 cd "$ROOT"
 mkdir -p build/android build/web build/logs
-rm -f build/logs/{import,android,android-gl,web}.log
+rm -f build/logs/{import,android,android-gl,web,licences}.log
 "$GODOT" --headless --path . --import > build/logs/import.log 2>&1
 pids=()
 export_one() { "$GODOT" --headless --path . "$1" "$2" "$3" > "build/logs/$4.log" 2>&1; }
@@ -22,6 +22,8 @@ for p in "${pids[@]}"; do wait "$p" || status=1; done
 # The engine puts the app icon in the browser tab. This one is drawn for that small size.
 if [[ $what == web || $what == all ]]; then cp icons/favicon.png build/web/index.icon.png || status=1; fi
 if [[ $what == web || $what == all ]]; then node tools/web/fresh.mjs build/web/index.service.worker.js || status=1; fi
+# The licences of the engine and the font ask that their texts travel with the game.
+if [[ $what == web || $what == all ]]; then "$GODOT" --headless --path . --script res://tools/godot/licences.gd -- "$ROOT/build/web/licences.txt" > build/logs/licences.log 2>&1 || status=1; fi
 if grep -hE -A3 "SCRIPT ERROR|^ERROR|Parse Error" build/logs/*.log; then status=1; fi
 ls -l build/android/*.apk 2>/dev/null || true
 du -sh build/web
