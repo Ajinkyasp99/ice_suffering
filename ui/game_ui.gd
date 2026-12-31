@@ -7,6 +7,7 @@ const FADE: Color = Color(0.86, 0.95, 1.0)
 ## Width of the column beside the rider on a laptop, for a window that is 1280 wide.
 const COLUMN: float = 400.0
 const GARAGE_HEIGHT: float = 412.0
+const LOGO: Texture2D = preload("res://ui/logo.svg")
 
 @export var run: SlopeRun
 @export var rider_view: RiderView
@@ -34,7 +35,7 @@ var _wallet_text: Label
 var _to_settings: Button
 var _to_home: Button
 var _close_garage: Button
-var _title: Label
+var _logo: TextureRect
 var _keys: PanelContainer
 var _pause: Control
 var _fade: ColorRect
@@ -153,8 +154,13 @@ func _build() -> void:
 	_safe = Control.new()
 	_safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_safe)
-	_title = UiKit.outlined("Ice Suffering", 46)
-	_safe.add_child(_title)
+	_logo = TextureRect.new()
+	_logo.texture = LOGO
+	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_safe.add_child(_logo)
 	_build_keys()
 
 	_home = HomeScreen.new()
@@ -309,7 +315,9 @@ func _place() -> void:
 		UiKit.stand_free(_garage)
 		UiKit.stand_free(_result)
 		_put(_home, column)
-		_put(_title, Rect2(column.position.x, room.y - _home.get_combined_minimum_size().y - UiKit.px(78), width, UiKit.px(64)))
+		var home_top: float = room.y - _home.get_combined_minimum_size().y - UiKit.px(14)
+		var tall: float = minf(UiKit.px(250), home_top - below_bar)
+		_put(_logo, Rect2(column.position.x, home_top - tall, width, tall))
 		_put(_garage, Rect2(column.position.x, below_bar, width, room.y - below_bar))
 		_put(_goals, column)
 		_put(_settings, column)
@@ -320,7 +328,7 @@ func _place() -> void:
 		result_height = _result.get_combined_minimum_size().y
 		var garage_height: float = UiKit.px(GARAGE_HEIGHT) - UiKit.px(14) + _bottom
 		_put(_home, Rect2(Vector2.ZERO, room))
-		_put(_title, Rect2(0, UiKit.px(50), room.x, UiKit.px(60)))
+		_put(_logo, Rect2(0, UiKit.px(50), room.x, UiKit.px(146)))
 		_put(_garage, Rect2(-left, room.y + _bottom - garage_height, full.x, garage_height))
 		_put(_goals, Rect2(Vector2.ZERO, room))
 		_put(_settings, Rect2(Vector2.ZERO, room))
@@ -337,6 +345,11 @@ func _aim_camera() -> void:
 	else:
 		camera.home_shift = Vector2(0.0, -1.95 if _screen == _garage else -1.0)
 	camera.home_back = 1.6 if _screen == _garage and not _wide else 0.0
+	if not _wide and _screen != _garage and _logo.size.y > 0.0:
+		# The rider stands between the logo and the buttons. The small sign with the best ride may touch the sled.
+		var full: float = get_viewport_rect().size.y
+		var buttons: float = _safe.position.y + _safe.size.y - _home.get_combined_minimum_size().y + UiKit.px(16)
+		camera.frame_home((_safe.position.y + _logo.position.y + _logo.size.y) / full, buttons / full)
 	camera.result_turn = Vector2.ZERO if _screen != _result else Vector2(0.0, -15.0) if _wide else Vector2(-22.0, 0.0)
 	_keys.visible = _wide and _screen == _home and not UiKit.is_phone()
 
@@ -353,7 +366,7 @@ func _show(screen: Control) -> void:
 	run.locked = screen != _home
 	_aim_camera()
 	rider_view.turn_offset = 0.0
-	_title.visible = screen == _home
+	_logo.visible = screen == _home
 	_bar.visible = screen in [_home, _garage, _result]
 	_to_settings.visible = screen == _home
 	_close_garage.visible = screen == _garage

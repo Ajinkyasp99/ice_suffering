@@ -18,6 +18,10 @@ const FACE_SHOT: Array[float] = [50.0, 6.2, 2.0, 1.95, 0.0, 48.0]
 const WIDE_FROM: float = 0.0
 const FACE_FROM: float = 0.42
 const BACK_FROM: float = 0.88
+## The rider with the sled, from the snow to the ears, in metres, and how far the home view may step back for them.
+const RIDER_TALL: float = 3.3
+const RIDER_MIDDLE: float = 1.3
+const MOST_BACK: float = 5.0
 ## The northern lights: low behind the rider with the whole sky ahead, then round to the face.
 const SKY_SHOT: Array[float] = [2.0, 8.2, 0.7, 5.0, 0.0, 66.0]
 const AWE_SHOT: Array[float] = [158.0, 6.0, 0.7, 3.3, 0.0, 62.0]
@@ -77,7 +81,23 @@ func _ready() -> void:
 		_dip_speed -= minf(impact, 16.0) * (0.14 if Settings.calm else 0.42))
 
 
+## Fits the rider between two heights of the home screen, for example a logo and the buttons.
+## 0 is the top of the screen and 1 the bottom.
+func frame_home(from: float, to: float) -> void:
+	var pitch: float = deg_to_rad(-home_pitch_degrees)
+	var seen: float = 2.0 * tan(deg_to_rad(run.tuning.fov_min - 14.0) * 0.5)
+	var far: float = RIDER_TALL / (seen * maxf(to - from, 0.05))
+	home_back = clampf(far - home_offset.z, 0.0, MOST_BACK)
+	far = home_offset.z + home_back
+	var above_middle: float = (RIDER_MIDDLE - home_offset.y) * cos(pitch) + far * sin(pitch)
+	home_shift = Vector2(0.0, above_middle - (0.5 - (from + to) * 0.5) * seen * far)
+
+
 func _process(delta: float) -> void:
+	if _clock == 0.0:
+		# The first picture already stands where it should.
+		_shift = home_shift
+		_back = home_back
 	_clock += delta
 	var rider: SlopeRider = run.rider
 	var ground: float = run.terrain.height(run.view_x, run.view_distance)

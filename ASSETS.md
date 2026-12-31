@@ -12,4 +12,5 @@
 | `vfx/snow_noise.png` | Made by `tools/godot/bake_noise.gd` | Own work |
 | `vfx/puffs.png`, `vfx/branch.png` | Made by `tools/godot/bake_nature.gd` | Own work |
 | `audio/*.wav`: all sounds and music | Computed by `tools/godot/bake_sounds.gd` | Own work |
-| `icon.svg` | Made for this game | Own work |
+| `ui/logo.svg`, `icon.svg`, `tools/icons/*.svg`: the logo and the icons, letters included | Drawn for this game | Own work |
+| `icons/*.png` | Made from those by `tools/icons/bake.mjs` | Own work |

@@ -25,6 +25,11 @@ func _initialize() -> void:
 func _play(profile: Profile) -> void:
 	await _wait(0.8)
 	_check(_run().state == SlopeRun.State.HOME, "starts on the home screen")
+	var usual_size: Vector2i = root.size
+	for size: Vector2i in [Vector2i(540, 960), Vector2i(540, 1200), Vector2i(1280, 720)]:
+		await _check_logo(size)
+	root.size = usual_size
+	await _wait(0.3)
 	var fade: ColorRect = _run().get_node("Overlay/Ui").get("_fade") as ColorRect
 	_check(RenderingServer.get_default_clear_color().is_equal_approx(Color(fade.color, 1.0)), "the empty picture between two rides has the colour of the fade")
 
@@ -115,6 +120,19 @@ func _play(profile: Profile) -> void:
 	_check(saved.coins == profile.coins and saved.character_id == &"bruno" and saved.equipped == &"drift" and saved.level(&"launch") == 1, "all of it is saved")
 	print("RESULT play_flow, %d failed" % _failed)
 	quit(1 if _failed > 0 else 0)
+
+
+## The logo may cover neither the rider's face nor the purse and the buttons.
+func _check_logo(size: Vector2i) -> void:
+	root.size = size
+	await _wait(1.2)
+	var ui: GameUi = _run().get_node("Overlay/Ui") as GameUi
+	var logo: Rect2 = ui._logo.get_global_rect()
+	var ears: Vector2 = ui.camera.unproject_position(Vector3(_run().view_x, _run().view_y + 2.75, 0.0))
+	var column: Rect2 = ui._home.get_global_rect()
+	column = column.grow_side(SIDE_TOP, ui._home.get_combined_minimum_size().y - column.size.y)
+	var free: bool = logo.size.y > UiKit.px(100) and not logo.intersects(column) and not logo.intersects(ui._bar.get_global_rect())
+	_check(free and not logo.has_point(ears), "the logo covers nothing at %s (logo %s, ears %s)" % [size, logo, ears])
 
 
 func _run() -> SlopeRun:
