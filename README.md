@@ -38,6 +38,8 @@ the run, but you always keep your coins.
 - **A slope that changes:** gorges, deep forest, race tracks and lantern trails, by day, evening, night and storm.
 - **A living mountain:** people wave from the sides, and reindeer, penguins, polar bears and snow leopards run from you.
 - **Help on the way:** a jetpack, a coin magnet, and a shield that takes one hit.
+- **An aeroplane:** climb in, take off, roll over in the air, then jump out and steer your parachute back to the ice.
+- **A hot air balloon:** catch its rope ladder, climb into the basket and drift over the valley, then climb down and jump back onto the path.
 - **Reasons to come back:** goals, a daily gift, a new slope every week, and the ghost of your best run to race.
 - **Garage:** 10 sleds, boards and skis to collect. Upgrade the speed, glide and income of each one.
 
@@ -70,7 +72,7 @@ The scripts in `tools/` are written for Bash. Tell them where Godot is, then tes
 ```bash
 export GODOT=/path/to/godot
 
-tools/test.sh                # all rule tests and a click-through test
+tools/test.sh                # all rule tests, a click-through test and a flight
 tools/export.sh web          # web build in build/web
 node tools/web/serve.mjs     # play it at http://localhost:8060
 ```
@@ -89,7 +91,7 @@ node tools/web/serve.mjs     # play it at http://localhost:8060
 | `player/` | Steering, movement, flips, camera and the characters |
 | `track/` | Terrain, route, obstacles, avalanche and light |
 | `mountain/` | People, animals and houses beside the slope |
-| `pickups/`, `items/` | Coins, jetpack, magnet and shield, and their models |
+| `pickups/`, `items/` | Coins, jetpack, aeroplane, balloon, magnet and shield, and their models |
 | `shop/` | Money, upgrades, goals and gifts |
 | `ui/`, `audio/`, `vfx/` | Screens, sound, shaders and effects |
 | `data/` | Tuning numbers and the list of rides and riders |

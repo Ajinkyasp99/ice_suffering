@@ -9,6 +9,8 @@ uniform float travelled; // distance, wrapped at 256
 uniform float fallen = 0.0;
 uniform vec4 fallen_spots = vec4(0.0);
 uniform vec4 rider; // x, y, ground height, 1 when touching
+uniform vec4 shade = vec4(0.0); // shadow of the plane or the parachute: x, metres ahead, strength, softness
+uniform vec4 shape = vec4(6.2, 1.1, 0.85, 4.7); // half width and half length of its wings and of its body
 uniform sampler2D noise_map : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D trail_map : repeat_enable, filter_linear; // one row per metre: x, strength, half width, ice
 
@@ -117,6 +119,12 @@ void fragment() {
 	float shadow = 1.0 - smoothstep(0.35, 1.5 + lift * 0.12, length(off));
 	shadow *= 1.0 - fallen;
 	colour *= 1.0 - shadow * 0.5 / (1.0 + lift * 0.18);
+	if (shade.z > 0.0) {
+		vec2 from = at.xz - shade.xy;
+		float broad = 1.0 - smoothstep(1.0 - shade.w, 1.0 + shade.w, length(from / shape.xy));
+		float slim = 1.0 - smoothstep(1.0 - shade.w, 1.0 + shade.w, length(from / shape.zw));
+		colour *= 1.0 - shade.z * max(broad, slim);
+	}
 	if (fallen > 0.0) {
 		float near = min(length(at.xz - fallen_spots.xy), length((at.xz - fallen_spots.zw) * 0.75));
 		colour *= 1.0 - 0.42 * fallen * (1.0 - smoothstep(0.3, 1.3, near));

@@ -32,6 +32,10 @@ const SIGN_RANGE: float = 400.0
 const FRIGHT_SLOW: float = 0.7
 ## The same under the northern lights.
 const WONDER_SLOW: float = 0.75
+## And while the rider jumps out of the plane.
+const JUMP_SLOW: float = 0.55
+## While the rider catches the ladder of the balloon, and lets go of it.
+const CATCH_SLOW: float = 0.6
 
 @export var tuning: Tuning
 @export var run_seed: int = 7
@@ -41,6 +45,8 @@ var terrain: SlopeTerrain
 var rider: SlopeRider
 var coins: CoinLine
 var jets: JetLine
+var planes: PlaneLine
+var balloons: BalloonLine
 var flips: Flips
 var rush: Rush = Rush.new()
 var powers: Powers
@@ -64,6 +70,10 @@ var crash_speed: float = 0.0
 ## How far a fall has started, 0 to 1, and where the rider (x, metres ahead) and the empty ride lie. For shadows.
 var fallen: float = 0.0
 var fallen_spots: Vector4 = Vector4.ZERO
+## The shadow of the plane or the parachute on the snow, set by its view: x, metres ahead, strength, softness. And its
+## shape: half width and half length of the wings and of the body.
+var shade: Vector4 = Vector4.ZERO
+var shape: Vector4 = Vector4(6.2, 1.1, 0.85, 4.7)
 ## Where the ice sticks are in the ice right now, for the powder. Set by the rider view.
 var stick_hits: PackedVector3Array = []
 ## Where a hand drags on the ice right now, for the powder. Set by the rider view.
@@ -111,12 +121,14 @@ func _enter_tree() -> void:
 	rider = SlopeRider.new(tuning, terrain)
 	coins = CoinLine.new(terrain)
 	jets = JetLine.new(terrain)
+	planes = PlaneLine.new(terrain)
+	balloons = BalloonLine.new(terrain)
 	flips = Flips.new(tuning)
 	flips.show = not Settings.calm
 	powers = Powers.new(terrain)
 	avalanche = Avalanche.new(terrain)
 	life = LifeLine.new(terrain)
-	wonder = Wonder.new(terrain, jets)
+	wonder = Wonder.new(terrain, jets, planes, balloons)
 	_signs = TrailSigns.new(terrain)
 	_find_signs()
 	_previous_x = rider.x
@@ -129,6 +141,16 @@ func _ready() -> void:
 	_input.hop_pressed.connect(func() -> void:
 		wonder.skip()
 		if not _listens():
+			return
+		if rider.plane.is_on():
+			rider.plane.ask_jump()
+			_input.flick_was_a_flip()
+			return
+		if rider.balloon.is_on():
+			# Before the way down, the same push up is for the burner.
+			if rider.balloon.may_let_go():
+				rider.balloon.ask_jump()
+				_input.flick_was_a_flip()
 			return
 		if rider.hop():
 			hopped.emit()
@@ -146,7 +168,8 @@ func _ready() -> void:
 			flips.start(1, rider))
 	_input.dive_pressed.connect(func() -> void:
 		wonder.skip()
-		if _listens() and (flips.start(-1, rider) or flips.direction != 0):
+		# A pull that brings the parachute down must not brake on the snow either.
+		if _listens() and (flips.start(-1, rider) or flips.direction != 0 or rider.is_flying()):
 			_input.pull_was_a_flip())
 	flips.started.connect(func(way: int) -> void: Trace.write("flip %s" % ("back" if way > 0 else "front")))
 	rider.launched.connect(_on_left_ground)
@@ -154,6 +177,9 @@ func _ready() -> void:
 		if seconds > 0.5:
 			Trace.write("landed after %.1f s at %.0f m" % [seconds, rider.distance]))
 	rider.crashed.connect(_on_crashed)
+	rider.plane.changed.connect(_on_plane_changed)
+	rider.balloon.changed.connect(_on_balloon_changed)
+	rider.plane.rolled.connect(func(way: float) -> void: Trace.write("full roll %s" % ("right" if way > 0.0 else "left")))
 	flips.scored.connect(func(_way: int, _chain: int) -> void: rush.add(Rush.FLIP))
 	rush.started.connect(func() -> void: Trace.write("rush at %.0f m" % rider.distance))
 	powers.taken.connect(func(kind: StringName) -> void: Trace.write("%s at %.0f m" % [kind, rider.distance]))
@@ -211,7 +237,7 @@ func _listens() -> bool:
 
 ## Nothing may end the run now, because the player cannot see the way.
 func is_safe() -> bool:
-	return avalanche.is_safe() or wonder.is_safe()
+	return avalanche.is_safe() or wonder.is_safe() or rider.plane.is_safe() or rider.balloon.is_safe()
 
 
 ## Leaves a run early. The money earned so far is kept.
@@ -239,6 +265,7 @@ func _physics_process(delta: float) -> void:
 		rider.diving = _input.diving and listens
 		rider.braking = _input.braking and listens
 		rider.sprinting = _input.sprinting and listens
+		rider.rising = _input.lifting and listens
 		rider.step(delta)
 		flips.step(delta, rider)
 		_track.record(rider, flips.view_turn(1.0))
@@ -253,7 +280,13 @@ func _physics_process(delta: float) -> void:
 		if not _best_beaten and best > 60 and rider.distance > best:
 			_best_beaten = true
 			best_beaten.emit()
-		if jets.step(rider):
+		if balloons.step(rider):
+			rider.balloon.plane = planes.spot.z
+			rider.call_balloon()
+		if planes.step(rider) and not rider.is_taken():
+			rider.board(planes.take())
+			coins.fill_plane_sky(rider)
+		if jets.step(rider) and not rider.is_taken():
 			rider.start_jet()
 			coins.fill_sky(rider.distance, maxf(rider.forward_speed, tuning.jet_speed), tuning.jet_seconds)
 			Trace.write("jetpack at %.0f m" % rider.distance)
@@ -308,7 +341,7 @@ func ghost_over() -> bool:
 
 
 func count_close_call() -> void:
-	if state != State.RIDING or rider.jet_left > 0.0:
+	if state != State.RIDING or rider.is_flying():
 		return
 	close_calls += 1
 	rush.add(Rush.CLOSE_CALL)
@@ -345,7 +378,7 @@ func _pass_signs() -> void:
 	if boards.is_empty() or rider.distance < boards[0].distance - 26.0:
 		return
 	var board: TrailSigns.Board = boards.pop_front()
-	if rider.jet_left > 0.0:
+	if rider.is_flying():
 		return
 	Trace.write("sign %s at %.0f m" % [board.kind, board.distance])
 
@@ -358,6 +391,30 @@ func _on_left_ground() -> void:
 			ramp_jumped.emit()
 			Trace.write("ramp jump at %.0f m" % rider.distance)
 			return
+
+
+func _on_plane_changed(phase: PlaneRide.Phase) -> void:
+	Trace.write("plane %s at %.0f m" % [(PlaneRide.Phase.find_key(phase) as String).to_lower(), rider.distance])
+	if phase == PlaneRide.Phase.JUMP:
+		# The height counts from the seat now, not from the skis. That is no movement.
+		_previous_y += PlaneRide.JUMP_FROM
+		if not Settings.calm:
+			slow.ask(JUMP_SLOW, 1.3, true)
+
+
+func _on_balloon_changed(phase: BalloonRide.Phase) -> void:
+	Trace.write("balloon %s at %.0f m" % [(BalloonRide.Phase.find_key(phase) as String).to_lower(), rider.distance])
+	match phase:
+		BalloonRide.Phase.CLIMB:
+			if not Settings.calm:
+				slow.ask(CATCH_SLOW, 0.5, true)
+		BalloonRide.Phase.FLY:
+			coins.fill_balloon_sky(rider)
+		BalloonRide.Phase.JUMP:
+			# The rider hung beside the middle of the balloon. That is no movement.
+			_previous_x += rider.balloon.swing.x
+			if not Settings.calm:
+				slow.ask(CATCH_SLOW, 0.8, true)
 
 
 func _on_crashed() -> void:
@@ -416,4 +473,4 @@ func _trace_state(delta: float) -> void:
 	_trace_wait -= delta
 	if _trace_wait <= 0.0:
 		_trace_wait = 0.1
-		Trace.write("state d=%.1f x=%.2f v=%.1f steer=%.2f ice=%.1f path=%.1f jet=%.1f coins=%d" % [rider.distance, rider.x, rider.forward_speed, rider.steer, rider.on_ice, coins.sky_x(rider.distance + 14.0) if rider.jet_left > 0.0 else terrain.path_x(rider.distance + 25.0), rider.jet_left, coins.taken])
+		Trace.write("state d=%.1f x=%.2f v=%.1f steer=%.2f ice=%.1f path=%.1f jet=%.1f coins=%d" % [rider.distance, rider.x, rider.forward_speed, rider.steer, rider.on_ice, coins.sky_x(rider.distance + 14.0) if rider.is_flying() else terrain.path_x(rider.distance + 25.0), rider.jet_left, coins.taken])

@@ -22,16 +22,26 @@ const MIDDLE: Vector3 = Vector3(0.0, 1.25, 0.0)
 @export var run: SlopeRun
 
 static var _material: ShaderMaterial
+static var _plane_material: ShaderMaterial
 ## Ride id to mesh. Built once, then used by the next rides too.
 static var _rides: Dictionary[StringName, ArrayMesh] = {}
 static var _stick: ArrayMesh
 static var _arrow: ArrayMesh
+static var _lines: ArrayMesh
 
 var _ride: MeshInstance3D
 var _person: Node3D
 var _marker: MeshInstance3D
 var _sitting_at: Vector3
 var _lie: float = 0.0
+## Its aeroplane and its parachute, and how much of each is there.
+var _plane: Node3D
+var _chute: Node3D
+var _fly: float = 0.0
+var _hang: float = 0.0
+## The same for its balloon.
+var _balloon: Node3D
+var _float: float = 0.0
 var _bank: float = 0.0
 var _pitch: float = 0.0
 var _first_frames: int = 3
@@ -42,6 +52,9 @@ func _ready() -> void:
 		_material = ShaderMaterial.new()
 		_material.shader = load("res://vfx/shaders/ghost.gdshader") as Shader
 		MoodLight.add(_material)
+		_plane_material = _material.duplicate() as ShaderMaterial
+		_plane_material.set_shader_parameter("tone", 0.45)
+		MoodLight.add(_plane_material)
 	var track: GhostTrack = Profile.shared().ghost(Weekly.chosen, run.run_seed)
 	if track == null:
 		visible = false
@@ -67,8 +80,32 @@ func _build(ride: RideDef, character: CharacterDef) -> void:
 		ShapeKit.merge(root)
 		_arrow = _mesh_of(root)
 	_marker = _show_mesh(_arrow)
+	_plane = ShapeKit.group(self, Vector3(0.0, 0.0, -1.0) - PlaneModel.SKI)
+	_show_mesh(PlaneModel.BODY, _plane).material_override = _plane_material
+	_show_mesh(PlaneModel.BLADES, _plane).position = PlaneModel.NOSE
+	_chute = ShapeKit.group(self)
+	_show_mesh(Parachute.CLOTH, _chute)
+	if _lines == null:
+		_lines = _mesh_of(_draw_lines())
+	_show_mesh(_lines, _chute)
+	_balloon = ShapeKit.group(self)
+	_show_mesh(BalloonModel.GEAR, _balloon).material_override = _plane_material
+	_show_mesh(BalloonModel.BAG, _balloon).position = BalloonModel.MOUTH
 	# Stays upright over the ghost through every flip.
 	_marker.top_level = true
+
+
+## From the shoulders to the cloth, on both sides.
+static func _draw_lines() -> Node3D:
+	var root: Node3D = Node3D.new()
+	for i: int in 8:
+		var u: float = -1.0 + 2.0 * i / 7.0
+		var from: Vector3 = Vector3(0.30 * signf(u), 2.0, 0.1)
+		var to: Vector3 = Vector3(u * 4.7, Parachute.HANG - 2.1 * u * u, -0.2)
+		var line: MeshInstance3D = ShapeKit.add(root, ShapeKit.capsule(0.02, from.distance_to(to)), CharacterModel.DARK, (from + to) * 0.5)
+		line.quaternion = Quaternion(Vector3.UP, from.direction_to(to))
+	ShapeKit.merge(root)
+	return root
 
 
 ## The rider in one fixed pose: leaning forward, a stick in each hand, scarf in the wind.
@@ -129,14 +166,18 @@ func _process(delta: float) -> void:
 	visible = size > 0.02
 	if not visible:
 		return
-	var flying: bool = track.flying(at)
+	var flight: GhostTrack.Flight = track.flight(at) if after <= 0.0 else GhostTrack.Flight.NONE
 	# Between two saved places a landing is rounded off, so keep it out of the snow.
 	var ground: float = run.terrain.height(here.x, here.z)
 	var stride: Vector3 = track.stride(at)
 	_bank = lerpf(_bank, clampf(stride.x / GhostTrack.STEP / run.tuning.side_speed, -1.0, 1.0), 1.0 - exp(-10.0 * delta))
 	_pitch = lerpf(_pitch, atan(stride.y / maxf(stride.z, 0.5)) if after <= 0.0 else 0.0, 1.0 - exp(-14.0 * delta))
-	_lie = move_toward(_lie, 1.0 if flying else 0.0, delta / 0.5)
-	basis = Basis.from_euler(Vector3(_pitch, -_bank * 0.6, -_bank * 0.5))
+	_lie = move_toward(_lie, 1.0 if flight == GhostTrack.Flight.FLAT else 0.0, delta / 0.5)
+	_fly = move_toward(_fly, 1.0 if flight == GhostTrack.Flight.PLANE else 0.0, delta / 0.6)
+	_hang = move_toward(_hang, 1.0 if flight == GhostTrack.Flight.CHUTE else 0.0, delta / 0.6)
+	_float = move_toward(_float, 1.0 if flight == GhostTrack.Flight.BALLOON else 0.0, delta / 0.6)
+	var level: float = 1.0 - 0.8 * _float
+	basis = Basis.from_euler(Vector3(_pitch, -_bank * 0.6, -_bank * 0.5) * level)
 	# A ride can end high in the air or in the middle of a flip. The ghost then comes down and turns upright.
 	var down: float = smoothstep(0.0, FALL_SECONDS * 0.6, after)
 	position = Vector3(here.x, lerpf(maxf(here.y, ground), ground, down) + 0.05, -gap)
@@ -169,3 +210,18 @@ func _pose(after: float) -> void:
 	_person.basis = turned
 	_person.position = _sitting_at + middle - turned * middle + Vector3(2.6 * fall, 3.0 * sin(fall * PI), 0.0)
 	_ride.rotation = Vector3(0.9 * lie, 0.8 * fall, 1.25 * fall)
+	var fly: float = smoothstep(0.0, 1.0, _fly)
+	var hang: float = smoothstep(0.0, 1.0, _hang)
+	_plane.visible = fly > 0.02
+	_plane.scale = Vector3.ONE * maxf(fly, 0.02)
+	_chute.visible = hang > 0.02
+	_chute.scale = Vector3.ONE * maxf(hang, 0.02)
+	var float_: float = smoothstep(0.0, 1.0, _float)
+	_balloon.visible = float_ > 0.02
+	_balloon.scale = Vector3.ONE * maxf(float_, 0.02)
+	# In the basket, with the ride on its hook outside.
+	_ride.position += BalloonPose.HOOK * float_
+	_ride.rotation.z -= PI / 2.0 * float_
+	# In the seat of the plane, with the ride under its belly.
+	_person.position += (_plane.position + PlaneModel.SEAT) * fly
+	_ride.position += (_plane.position + PlaneModel.BELLY) * fly

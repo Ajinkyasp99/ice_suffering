@@ -29,6 +29,10 @@ var crash_side: float = 1.0
 var elapsed: float = 0.0
 ## Seconds of jetpack left. The rider flies while this is above 0.
 var jet_left: float = 0.0
+## The aeroplane and the parachute.
+var plane: PlaneRide
+## The hot air balloon and its ladder.
+var balloon: BalloonRide
 ## Makes extra speed last longer. Comes from the ride and its upgrades.
 var glide: float = 1.0
 ## Extra cruising speed in m/s, from Rush.
@@ -38,6 +42,8 @@ var hurry: float = 0.0
 ## Input: -1 full left to 1 full right.
 var steer: float = 0.0
 var diving: bool = false
+## Input: burn, so that the balloon rises.
+var rising: bool = false
 ## Input: slow down. Only works on the snow.
 var braking: bool = false
 ## How hard the brake grips, 0 to 1.
@@ -63,6 +69,8 @@ var _answer: float = 0.0
 func _init(tuning: Tuning, terrain: SlopeTerrain) -> void:
 	_tuning = tuning
 	_terrain = terrain
+	plane = PlaneRide.new(tuning, terrain)
+	balloon = BalloonRide.new(tuning, terrain)
 	x = terrain.path_x(0.0)
 	y = terrain.height(x, 0.0)
 
@@ -78,6 +86,12 @@ func step(delta: float) -> void:
 	if finished:
 		return
 	elapsed += delta
+	if plane.is_on():
+		plane.step(delta, self)
+		return
+	if balloon.is_on():
+		balloon.step(delta, self)
+		return
 	_step_speed(delta)
 	_step_side(delta)
 	distance += forward_speed * delta
@@ -85,13 +99,42 @@ func step(delta: float) -> void:
 		_step_jet(delta)
 	else:
 		_step_height(delta)
+	if balloon.is_called():
+		balloon.follow(delta, self)
+
+
+## In the air by jetpack, aeroplane, parachute or balloon. A jump does not count.
+func is_flying() -> bool:
+	return jet_left > 0.0 or plane.is_on() or balloon.is_on()
+
+
+## A flight has begun, is about to begin or has just ended, so no other one may start.
+func is_taken() -> bool:
+	return is_flying() or balloon.is_safe()
+
+
+## The rider climbs into the plane that waits at "spot".
+func board(spot: Vector3) -> void:
+	if finished or is_flying():
+		return
+	_rest_legs()
+	_start_left = 0.0
+	plane.begin(self, spot)
+
+
+## The big balloon comes down to the rider.
+func call_balloon() -> void:
+	if finished or is_taken():
+		return
+	_start_left = 0.0
+	balloon.call_down(self)
 
 
 func hop() -> bool:
 	if not grounded or finished:
 		return false
 	climb = maxf(climb, 0.0) + _tuning.hop_speed
-	_leave_ground()
+	leave_ground()
 	return true
 
 
@@ -131,13 +174,13 @@ func start_jet() -> void:
 	jet_left = _tuning.jet_seconds
 	_start_left = 0.0
 	if grounded:
-		_leave_ground()
+		leave_ground()
 	jet_started.emit()
 
 
 ## Seconds until the rider touches the snow, looking up to 4 s ahead.
 func air_time_left() -> float:
-	if grounded or jet_left > 0.0:
+	if grounded or is_flying():
 		return 0.0
 	var fall: float = _gravity() * (_tuning.dive_gravity if diving else 1.0)
 	var t: float = 0.0
@@ -171,13 +214,16 @@ func _step_jet(delta: float) -> void:
 
 func _step_speed(delta: float) -> void:
 	if jet_left > 0.0:
-		on_ice = 0.0
-		brake = 0.0
-		effort = 0.0
-		_push_left = 0.0
+		_rest_legs()
 		forward_speed = move_toward(forward_speed, maxf(_tuning.jet_speed, forward_speed), _tuning.jet_push * delta)
 		return
 	on_ice = _terrain.ice(x, distance) if grounded else 0.0
+	if plane.phase == PlaneRide.Phase.LAND:
+		plane.step_landing(delta, self)
+		return
+	if balloon.phase == BalloonRide.Phase.LAND:
+		balloon.step_landing(delta, self)
+		return
 	brake = move_toward(brake, 1.0, delta / _tuning.brake_ease) if braking and grounded else 0.0
 	var gained: float = 0.0
 	if brake > 0.0:
@@ -243,7 +289,7 @@ func _step_height(delta: float) -> void:
 	var lifting: bool = climb > surface_climb + LAUNCH_MARGIN and y > ground if grounded else y > ground
 	if lifting:
 		if grounded:
-			_leave_ground()
+			leave_ground()
 		air_seconds += delta
 		total_air_seconds += delta
 		return
@@ -259,7 +305,22 @@ func _gravity() -> float:
 	return _tuning.gravity * pow(maxf(1.0, forward_speed / _tuning.gravity_speed), _tuning.gravity_speed_power)
 
 
-func _leave_ground() -> void:
+func leave_ground() -> void:
 	grounded = false
 	air_seconds = 0.0
 	launched.emit()
+
+
+## The end of a flight puts the rider down. It counts as a short jump, not as a long one.
+func touch_down(impact: float) -> void:
+	grounded = true
+	climb = _terrain.slope_forward(x, distance) * forward_speed
+	landed.emit(impact, 0.3)
+
+
+## In the air there is no ice, no brake and nothing to push against.
+func _rest_legs() -> void:
+	on_ice = 0.0
+	brake = 0.0
+	effort = 0.0
+	_push_left = 0.0

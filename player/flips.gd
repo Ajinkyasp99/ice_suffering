@@ -55,7 +55,7 @@ func step(delta: float, rider: SlopeRider) -> void:
 		elif rider.grounded:
 			_ease_out()
 			direction = 0
-	if rider.grounded or rider.jet_left > 0.0:
+	if rider.grounded or rider.is_flying():
 		if _chain > 0 and rider.grounded:
 			rider.forward_speed = minf(rider.forward_speed + _tuning.flip_boost * _chain, _tuning.speed_cap)
 		_chain = 0
@@ -84,7 +84,7 @@ func _ease_out() -> void:
 
 
 func _begin(way: int, rider: SlopeRider, own: bool) -> bool:
-	if direction != 0 or rider.grounded or rider.finished or rider.jet_left > 0.0:
+	if direction != 0 or rider.grounded or rider.finished or rider.is_flying():
 		return false
 	var room: float = rider.air_time_left()
 	if room < _tuning.flip_seconds_min:

@@ -12,12 +12,19 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 	var rider: SlopeRider = SlopeRider.new(tuning, terrain)
 	var coins: CoinLine = CoinLine.new(terrain)
 	var jets: JetLine = JetLine.new(terrain)
+	var planes: PlaneLine = PlaneLine.new(terrain)
+	var balloons: BalloonLine = BalloonLine.new(terrain)
 	var rush: Rush = Rush.new()
 	var powers: Powers = Powers.new(terrain)
 	var avalanche: Avalanche = Avalanche.new(terrain)
 	var close: int = 0
 	var chases: Array[int] = [0]
 	var caught: Array[bool] = [false]
+	var balloon_rides: Array[int] = [0]
+	rider.balloon.changed.connect(func(phase: BalloonRide.Phase) -> void:
+		if phase == BalloonRide.Phase.FLY:
+			balloon_rides[0] += 1
+			coins.fill_balloon_sky(rider))
 	avalanche.started.connect(func() -> void: chases[0] += 1)
 	avalanche.caught.connect(func() -> void:
 		caught[0] = true
@@ -40,7 +47,7 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 		for k: int in layouts.size():
 			while layouts[k].along(terrain, reached[k]) < rider.distance + 160.0:
 				var item: Vector4 = layouts[k].spot(terrain, reached[k])
-				if absf(item.x) - item.w < 28.0:
+				if absf(item.x) - item.w < 28.0 and not planes.blocks(item.x, item.z) and not balloons.blocks(item.x, item.z):
 					near.append(item)
 					near_kind.append(layouts[k])
 				reached[k] += 1
@@ -49,8 +56,15 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 		if ticks % 5 == 0:
 			goal = _choose(rider, terrain, coins, near, lerpf(0.55, 1.7, skill)) + wobble
 		rider.steer = avalanche.guide(rider) if avalanche.is_fright() else clampf((goal - rider.x) / 5.0, -1.0, 1.0)
+		rider.rising = rider.balloon.is_on() and coins.sky_above(rider, 26.0) > 0.0
 		rider.step(1.0 / 60.0)
-		if jets.step(rider):
+		if balloons.step(rider):
+			rider.call_balloon()
+		if planes.step(rider) and not rider.is_taken():
+			flights += 1
+			rider.board(planes.take())
+			coins.fill_plane_sky(rider)
+		if jets.step(rider) and not rider.is_taken():
 			flights += 1
 			rider.start_jet()
 			coins.fill_sky(rider.distance, maxf(rider.forward_speed, tuning.jet_speed), tuning.jet_seconds)
@@ -64,9 +78,9 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 			if near[i].z - near_kind[i].front() < rider.distance:
 				var gap: float = near_kind[i].gap(near[i], rider.x, rider.y)
 				if gap < 0.0:
-					if not avalanche.is_safe() and not powers.take_hit():
+					if not avalanche.is_safe() and not rider.plane.is_safe() and not rider.balloon.is_safe() and not powers.take_hit():
 						rider.crash()
-				elif gap < ObstacleLayout.CLOSE:
+				elif gap < ObstacleLayout.CLOSE and not rider.is_flying():
 					close += 1
 					rush.add(Rush.CLOSE_CALL)
 				near.remove_at(i)
@@ -74,20 +88,36 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 		# Pads sit on the ice once a cell, as in track/scenery.gd.
 		var pad: float = ObstacleLayout.FIRST + pads * SlopeTerrain.KICKER_CELL
 		if rider.distance > pad:
-			if absf(rider.x - terrain.path_x(pad)) < 3.4 and rider.y < terrain.height(rider.x, pad) + 3.0:
+			if absf(rider.x - terrain.path_x(pad)) < 3.4 and rider.y < terrain.height(rider.x, pad) + 3.0 and not rider.is_flying():
 				rider.boost()
 			pads += 1
 		ticks += 1
 	return {
-		"distance": rider.distance, "seconds": ticks / 60.0, "coins": coins.taken, "flights": flights, "air": rider.total_air_seconds,
+		"distance": rider.distance, "seconds": ticks / 60.0, "coins": coins.taken, "flights": flights, "balloons": balloon_rides[0], "air": rider.total_air_seconds,
 		"crashed": rider.has_crashed, "close": close, "rushes": rush.count, "chases": chases[0], "escapes": avalanche.escapes, "caught": caught[0], "flips": 0,
 		"earned": Earnings.total(tuning, rider.distance, coins.taken, rider.total_air_seconds, profile.strength(&"income"), close, avalanche.escapes),
 	}
 
 
+## Where a good player steers with a balloon: to the ladder, from coin to coin, and to a landing on the ice.
+static func balloon_goal(rider: SlopeRider, terrain: SlopeTerrain, coins: CoinLine) -> float:
+	var ride: BalloonRide = rider.balloon
+	if ride.phase == BalloonRide.Phase.REACH:
+		return ride.x
+	if ride.phase >= BalloonRide.Phase.DOWN and ride.is_on():
+		var landing: Vector3 = ride.forecast(rider)
+		return rider.x + terrain.path_x(landing.y) - landing.x
+	return coins.sky_x(rider.distance + 14.0) if ride.is_on() else terrain.path_x(rider.distance + 12.0)
+
+
 ## The best line for the next moments: near the ice and clear of what stands ahead.
 static func _choose(rider: SlopeRider, terrain: SlopeTerrain, coins: CoinLine, near: Array[Vector4], look: float) -> float:
-	if rider.jet_left > 0.0:
+	if rider.plane.is_falling():
+		var end: Vector3 = rider.plane.forecast(rider)
+		return rider.x + terrain.path_x(end.y) - end.x
+	if rider.balloon.phase == BalloonRide.Phase.REACH or rider.balloon.is_on():
+		return balloon_goal(rider, terrain, coins)
+	if rider.is_flying():
 		return coins.sky_x(rider.distance + 14.0)
 	var path: float = terrain.path_x(rider.distance + rider.forward_speed * 0.45)
 	var best: float = path
@@ -115,7 +145,7 @@ static func next_obstacle(scenery: Scenery, rider: SlopeRider) -> float:
 		for spot: Vector4 in kind.place:
 			var ahead: float = spot.z - rider.distance
 			# Only those that can still be reached by steering.
-			if absf(spot.x - rider.x) < 20.0 and ahead > absf(spot.x - rider.x) * 1.6 and ahead < best:
+			if spot.w > 0.0 and absf(spot.x - rider.x) < 20.0 and ahead > absf(spot.x - rider.x) * 1.6 and ahead < best:
 				best = ahead
 				goal = spot.x
 	return goal

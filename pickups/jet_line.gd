@@ -32,7 +32,12 @@ func step(rider: SlopeRider) -> bool:
 	return taken
 
 
+## The distance of the n-th jetpack.
+static func along(terrain: SlopeTerrain, n: int) -> float:
+	return FIRST + n * EVERY + SPREAD * terrain.roll(n, 81)
+
+
 func _place() -> void:
-	var along: float = FIRST + _index * EVERY + SPREAD * _terrain.roll(_index, 81)
-	var across: float = _terrain.path_x(along)
-	spot = Vector3(across, _terrain.height(across, along) + 2.0, along)
+	var at: float = along(_terrain, _index)
+	var across: float = _terrain.path_x(at)
+	spot = Vector3(across, _terrain.height(across, at) + 2.0, at)

@@ -1,13 +1,16 @@
 // Plays the web build in Chrome: start, steer, hop, pause, finish, buy an upgrade, reload, check the save.
 // Space on the results goes straight on to the next ride.
-// Usage: node tools/web/slope.mjs <url> <output folder> [desktop|phone|tour|tree|stone]
+// Usage: node tools/web/slope.mjs <url> <output folder> [desktop|phone|tour|tree|stone|plane|planephone|balloon|balloonphone]
 // "tree" and "stone" steer into the next one and check that the rider falls off.
 // "tour" follows the ice for a whole run and checks signs, ramps, flips, the jetpack and its birds.
+// "plane" follows the ice to the first aeroplane, flies a full roll, lands with the parachute and lists long pictures.
+// "balloon" follows the ice to the first hot air balloon, about 4.2 km down, so it takes some three minutes.
+// NO_SHOTS=1 takes no screenshots on the way, because each one holds the game up.
 import { chromium } from 'playwright';
 import path from 'node:path';
 
 const [url = 'http://localhost:8060', out = '.', device = 'desktop'] = process.argv.slice(2);
-const phone = device === 'phone';
+const phone = device.endsWith('phone');
 const size = phone ? { width: 412, height: 915 } : { width: 1280, height: 720 };
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const context = await browser.newContext({ viewport: size, hasTouch: phone, isMobile: phone, deviceScaleFactor: phone ? 2 : 1 });
@@ -62,6 +65,64 @@ if (device === 'tree' || device === 'stone') {
   await wait(250); await shot('fall1'); await wait(350); await shot('fall2'); await wait(700); await shot('fall3');
   home = ''; await wait(2600); await shot('result'); await page.keyboard.press('Space');
   check(await until(() => home, 4000), 'back at the start');
+} else if (device.startsWith('plane')) {
+  await page.evaluate(() => { let last = 0; const list = window.__long = []; const tick = (now) => { if (last) list.push([now, now - last]); last = now; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+    const notes = window.__notes = [], log = console.log.bind(console); console.log = (...a) => { const t = String(a[0]); if (/^TRACE (plane|full|picture)/.test(t)) notes.push([performance.now(), t.slice(6, 40)]); log(...a); }; });
+  const steer = async (want) => { if (want !== held) { if (held) await page.keyboard.up(held); if (want) await page.keyboard.down(want); held = want; } };
+  let held = '', flight = [], shots = {}, clock = 0;
+  await page.keyboard.press('Space');
+  for (let t = 0; t < 2600 && !seen('finished') && !seen('plane none'); t++) {
+    const off = (state.path ?? 0) - (state.x ?? 0), turning = seen('plane fly') && !seen('full roll') && !seen('plane jump') && clock && Date.now() - clock > 3000;
+    if (seen('plane fly') && !clock) clock = Date.now();
+    await steer(turning ? 'ArrowRight' : off > 1 ? 'ArrowRight' : off < -1 ? 'ArrowLeft' : '');
+    if (seen('plane board') && !flight.length) flight = [await page.evaluate(() => performance.now())];
+    for (const part of ['plane board', 'plane roll', 'plane fly', 'full roll', 'plane jump', 'plane chute', 'plane land']) if (!process.env.NO_SHOTS && seen(part) && !shots[part]) { shots[part] = 1; await wait(part === 'plane chute' ? 900 : 400); await shot(part.replace(' ', '-')); }
+    await wait(40);
+  }
+  await steer('');
+  for (const part of ['board', 'roll', 'fly', 'jump', 'chute', 'land', 'none']) check(seen(`plane ${part}`), `the plane: ${part}`);
+  check(seen('full roll'), 'a full roll'); await wait(600);
+  check(!seen('crash'), 'still riding after the landing'); await shot('after');
+  const list = await page.evaluate(([from]) => window.__long.filter((f) => f[0] > from).map((f) => f[1]).sort((a, b) => a - b), flight);
+  const at = (part) => list[Math.floor((list.length - 1) * part)].toFixed(1);
+  console.log(`pictures in the flight: ${list.length}, middle ${at(0.5)} ms, p95 ${at(0.95)}, p99 ${at(0.99)}, worst ${at(1)} `);
+  for (const line of await page.evaluate(() => window.__long.filter((f) => f[1] > 25).slice(-400).map((f) => { const n = window.__notes.filter((n) => n[0] < f[0] + 20).at(-1); return n && !n[1].startsWith('plane none') ? `  ${f[1].toFixed(0)} ms, ${(f[0] - n[0]).toFixed(0)} ms after ${n[1]}` : ''; }).filter(Boolean))) console.log(line);
+  console.log(events.filter((e) => /^(plane|full|picture|crash)/.test(e)).join('\n'));
+} else if (device.startsWith('balloon')) {
+  await page.evaluate(() => { let last = 0; const list = window.__long = []; const tick = (now) => { if (last) list.push([now, now - last]); last = now; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+    const notes = window.__notes = [], log = console.log.bind(console); console.log = (...a) => { const t = String(a[0]); if (/^TRACE balloon/.test(t)) notes.push([performance.now(), t.slice(6, 40)]); log(...a); }; });
+  const steer = async (want) => { if (want !== held) { if (held) await page.keyboard.up(held); if (want) await page.keyboard.down(want); held = want; } };
+  const parts = { call: 1500, reach: 700, climb: 900, fly: 4000, down: 2500, jump: 500, land: 200 };
+  let held = '', from = 0; const shots = {}, known = new Map();
+  // The rider can fall on the long way there, so allow three rides.
+  for (let ride = 0; ride < 3 && !seen('balloon none'); ride++) {
+    if (ride > 0) { await steer(''); await wait(3300); home = ''; await page.keyboard.press('Space'); await until(() => home, 4000); await wait(600); events.length = 0; state = {}; near = {}; known.clear(); }
+    await page.keyboard.press('Space');
+    for (const end = Date.now() + 240000; Date.now() < end && !seen('finished') && !seen('balloon none');) {
+      // Follow the ice, and go around what stands in the way there. The game names things only until 25 m before them.
+      for (const what of ['tree', 'stone', 'boulder']) if (near[`${what}d`] > 0) known.set(`${what}${near[`${what}d`]}`, { x: near[what], d: near[`${what}d`], room: what === 'boulder' ? 6 : 4.5 });
+      let goal = state.path ?? 0;
+      for (const [name, thing] of known) {
+        const ahead = thing.d - (state.d ?? 0), beside = goal - thing.x;
+        if (ahead < -3) known.delete(name);
+        else if (ahead < 70 && Math.abs(beside) < thing.room) goal = thing.x + (beside < 0 ? -thing.room : thing.room);
+      }
+      const off = goal - (state.x ?? 0) - (state.steer ?? 0) * 1.5;
+      await steer(off > 1 ? 'ArrowRight' : off < -1 ? 'ArrowLeft' : '');
+      if (seen('balloon call') && !from) from = await page.evaluate(() => performance.now());
+      for (const part in parts) if (!process.env.NO_SHOTS && seen(`balloon ${part}`) && !shots[part]) { shots[part] = 1; await wait(parts[part]); await shot(part); }
+      await wait(40);
+    }
+    console.log(`ride ${ride + 1}: ${Math.round(state.d ?? 0)} m`);
+  }
+  await steer('');
+  for (const part of [...Object.keys(parts), 'none']) check(seen(`balloon ${part}`), `the balloon: ${part}`);
+  await wait(500); check(!seen('crash'), 'still riding after the landing'); await shot('after');
+  const list = await page.evaluate(([from]) => window.__long.filter((f) => f[0] > from).map((f) => f[1]).sort((a, b) => a - b), [from]);
+  const at = (part) => list[Math.floor((list.length - 1) * part)].toFixed(1);
+  console.log(`pictures with the balloon: ${list.length}, middle ${at(0.5)} ms, p95 ${at(0.95)}, p99 ${at(0.99)}, worst ${at(1)}`);
+  for (const line of await page.evaluate(() => window.__long.filter((f) => f[1] > 25).slice(-400).map((f) => { const n = window.__notes.filter((n) => n[0] < f[0] + 20).at(-1); return n && !n[1].startsWith('balloon none') ? `  ${f[1].toFixed(0)} ms, ${(f[0] - n[0]).toFixed(0)} ms after ${n[1]}` : ''; }).filter(Boolean))) console.log(line);
+  console.log(events.filter((e) => /^(balloon|crash|hit)/.test(e)).join('\n'));
 } else if (device === 'tour') {
   await page.keyboard.press('Space');
   check(await until(() => seen('start'), 1500), 'starts');

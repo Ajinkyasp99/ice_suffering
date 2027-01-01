@@ -9,8 +9,11 @@ const STEP: float = 0.1
 const MOST: int = 12000
 ## Raise this when the speeds change, so that ghosts recorded at the old speeds are dropped.
 const PACE: int = 2
-## Values of one place: x, y, distance, turn of a flip, and 1 while flying with the jetpack.
+## Values of one place: x, y, distance, turn of a flip, and how it flies: see Flight.
 const SIZE: int = 5
+## With nothing, flat in the air, in the aeroplane, under the parachute, or in the basket of the balloon.
+enum Flight { NONE, FLAT, PLANE, CHUTE, BALLOON }
+
 ## Saved as whole centimetres, and thousandths for the turn.
 const SCALES: Array[float] = [100.0, 100.0, 100.0, 1000.0, 1.0]
 ## No ride gets further than this from one place to the next, or this far to the side or up. Others are damaged saves.
@@ -105,8 +108,8 @@ func turn(at: float) -> float:
 	return lerp_angle(_places[from * SIZE + 3], _places[next * SIZE + 3], clampf(at / STEP - from, 0.0, 1.0))
 
 
-func flying(at: float) -> bool:
-	return _count > 0 and _places[_index(at) * SIZE + 4] > 0.5
+func flight(at: float) -> Flight:
+	return clampi(roundi(_places[_index(at) * SIZE + 4]), 0, Flight.BALLOON) as Flight if _count > 0 else Flight.NONE
 
 
 func to_save() -> Dictionary:
@@ -157,7 +160,8 @@ func _put(rider: SlopeRider, turn_: float) -> void:
 	_places[at + 1] = rider.y
 	_places[at + 2] = rider.distance
 	_places[at + 3] = turn_
-	_places[at + 4] = float(rider.jet_left > 0.0)
+	var plane: PlaneRide = rider.plane
+	_places[at + 4] = Flight.BALLOON if rider.balloon.in_basket() else Flight.CHUTE if plane.phase == PlaneRide.Phase.CHUTE else Flight.PLANE if plane.is_seated() else Flight.FLAT if rider.jet_left > 0.0 or plane.phase == PlaneRide.Phase.JUMP else Flight.NONE
 	_count += 1
 
 

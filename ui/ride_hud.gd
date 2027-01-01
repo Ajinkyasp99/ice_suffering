@@ -72,7 +72,7 @@ static func warm_up(parent: Control) -> void:
 	if _warm:
 		return
 	_warm = true
-	var letters: String = "0123456789.,!+/ mkhsSwipe up or down to flipPull down to slow downJetpackAvalanche behindRush"
+	var letters: String = "0123456789.,!+/ mkhsSwipe up or down to flipPull down to slow downJetpackPlaneBalloonParachuteAvalanche behindRush"
 	var box: Control = Control.new()
 	box.modulate.a = 0.012
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -278,12 +278,35 @@ func _show_ghost(delta: float) -> void:
 func _show_meter() -> void:
 	if run.rider.jet_left > 0.0:
 		_set_meter(run.rider.jet_left / run.tuning.jet_seconds, UiKit.SKY, "Jetpack %d s" % ceili(run.rider.jet_left))
+	elif run.rider.plane.is_on():
+		_show_flight(run.rider.plane)
+	elif run.rider.balloon.is_on():
+		_show_balloon(run.rider.balloon)
 	elif run.avalanche.is_on():
 		_set_meter(minf(run.avalanche.gap / Avalanche.START_GAP, 1.0), UiKit.SNOW, "Avalanche %d m behind" % maxi(0, roundi(run.avalanche.gap)))
 	elif run.rush.is_on():
 		_set_meter(run.rush.left / Rush.SECONDS, UiKit.ORANGE, "Rush %d s" % ceili(run.rush.left))
 	else:
 		_set_meter(run.rush.fill, UiKit.GOLD, "Rush")
+
+
+## Seconds that are left in the plane, then metres down to the snow.
+func _show_flight(plane: PlaneRide) -> void:
+	if plane.is_falling():
+		var high: float = maxf(0.0, run.view_y - run.terrain.height(run.view_x, run.view_distance))
+		_set_meter(high / (run.tuning.plane_height + 4.0), UiKit.SNOW, "Parachute %d m" % ceili(high))
+	elif plane.phase == PlaneRide.Phase.FLY:
+		_set_meter(1.0 - plane.time / plane.fly_seconds, UiKit.SKY, "Plane %d s" % ceili(plane.fly_seconds - plane.time))
+	else:
+		_set_meter(1.0, UiKit.SKY, "Plane")
+
+
+## Seconds that are left in the basket.
+func _show_balloon(balloon: BalloonRide) -> void:
+	if balloon.phase == BalloonRide.Phase.FLY:
+		_set_meter(1.0 - balloon.time / balloon.fly_seconds, UiKit.SKY, "Balloon %d s" % ceili(balloon.fly_seconds - balloon.time))
+	else:
+		_set_meter(1.0 if balloon.phase == BalloonRide.Phase.CLIMB else 0.0, UiKit.SKY, "Balloon")
 
 
 func _set_meter(part: float, colour: Color, text: String) -> void:

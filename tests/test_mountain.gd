@@ -244,7 +244,9 @@ func _nights(seed_value: int, skips: bool) -> PackedFloat32Array:
 	var rider: SlopeRider = SlopeRider.new(load("res://data/slope_tuning.tres") as Tuning, terrain)
 	var snow: Avalanche = Avalanche.new(terrain)
 	var jets: JetLine = JetLine.new(terrain)
-	var wonder: Wonder = Wonder.new(terrain, jets)
+	var planes: PlaneLine = PlaneLine.new(terrain)
+	var balloons: BalloonLine = BalloonLine.new(terrain)
+	var wonder: Wonder = Wonder.new(terrain, jets, planes, balloons)
 	var found: PackedFloat32Array = []
 	wonder.started.connect(func() -> void: found.append(rider.distance))
 	rider.start(1.0)
@@ -260,6 +262,14 @@ func _nights(seed_value: int, skips: bool) -> PackedFloat32Array:
 		jets.step(rider)
 		if jet != jets.spot.z:
 			check(not wonder.is_on(), "slope %d: no jetpack during the lights, %.0f m" % [seed_value, jet])
+		var plane: float = planes.spot.z
+		planes.step(rider)
+		if plane != planes.spot.z:
+			check(not wonder.is_on(), "slope %d: no plane during the lights, %.0f m" % [seed_value, plane])
+		var balloon: float = balloons.spot.z
+		balloons.step(rider)
+		if balloon != balloons.spot.z:
+			check(not wonder.is_on(), "slope %d: no balloon during the lights, %.0f m" % [seed_value, balloon])
 		if wonder.is_on():
 			on += TICK
 			off_ice = maxf(off_ice, absf(rider.x - terrain.path_x(rider.distance)))
@@ -287,7 +297,7 @@ func test_northern_lights_come_once_a_night() -> void:
 
 func test_goggles_come_off_for_the_lights() -> void:
 	var terrain: SlopeTerrain = SlopeTerrain.new(1)
-	var wonder: Wonder = Wonder.new(terrain, JetLine.new(terrain))
+	var wonder: Wonder = Wonder.new(terrain, JetLine.new(terrain), PlaneLine.new(terrain), BalloonLine.new(terrain))
 	var gaze: Gaze = Gaze.new()
 	wonder._ready = true
 	for i: int in 90:
@@ -389,6 +399,8 @@ func test_near_trees_are_full_and_far_ones_light() -> void:
 	var run: SlopeRun = SlopeRun.new()
 	run.terrain = SlopeTerrain.new(5)
 	run.life = LifeLine.new(run.terrain)
+	run.planes = PlaneLine.new(run.terrain)
+	run.balloons = BalloonLine.new(run.terrain)
 	var scenery: Scenery = Scenery.new()
 	scenery.run = run
 	var kind: Scenery.Kind = scenery._add(NatureKit.spruce(5, 7.8, 2.7, 6, 5, true), 60, ObstacleLayout.solids()[0])
@@ -421,6 +433,8 @@ func test_large_rocks_do_not_hang_in_the_air() -> void:
 		var run: SlopeRun = SlopeRun.new()
 		run.terrain = SlopeTerrain.new(slope)
 		run.life = LifeLine.new(run.terrain)
+		run.planes = PlaneLine.new(run.terrain)
+		run.balloons = BalloonLine.new(run.terrain)
 		var scenery: Scenery = Scenery.new()
 		scenery.run = run
 		var seen: Dictionary[int, bool] = {}

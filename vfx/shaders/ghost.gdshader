@@ -4,6 +4,9 @@ render_mode unshaded;
 // The ghost of the best run: the shape and the light and dark parts of a rider, all in ice blue. Not see-through,
 // because phones pay for that, and because parts behind parts would show.
 
+// Below 1 for the big light parts of the aeroplane, which nobody would see on the snow.
+uniform float tone = 1.0;
+
 varying vec3 world_normal;
 varying float bright;
 varying float haze;
@@ -11,7 +14,7 @@ varying float haze;
 void vertex() {
 	world_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	haze = haze_at(length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz));
-	bright = dot(COLOR.rgb, vec3(0.30, 0.59, 0.11));
+	bright = dot(COLOR.rgb, vec3(0.30, 0.59, 0.11)) * tone;
 }
 
 void fragment() {

@@ -9,6 +9,24 @@ const LIE_DOWN_SECONDS: float = 0.5
 ## A hop shorter than this, over a bump, does not take the sticks or the hand off the ice.
 const BUMP_SECONDS: float = 0.3
 const GET_UP_SECONDS: float = 0.75
+## The height of the leap into the plane.
+const LEAP: float = 3.5
+## The hands on the stick of the plane, and on the handles of the parachute, as seen from the root of the rider. The
+## second one comes down when the rider pulls.
+const ON_STICK: Vector3 = Vector3(0.17, 1.50, -0.34)
+const ON_HANDLE: Vector3 = Vector3(0.78, 2.16, 0.02)
+const PULL_DOWN: float = 0.70
+## Seconds after the landing until everything is as usual again.
+const SETTLE_SECONDS: float = 1.4
+## This many metres before a plane the goggles come down.
+const GOGGLES_FROM: float = 46.0
+const CHUTE_PACK: ArrayMesh = preload("res://items/models/chute_pack.res")
+const ROPE: ArrayMesh = preload("res://items/models/balloon_rope.res")
+## Where the hands go up to for the ladder of the balloon.
+const FOR_LADDER: Vector3 = Vector3(0.34, 2.05, -0.55)
+
+## In the cockpit everybody sits like on a sled.
+static var _pilot: CharacterModel.Seat = CharacterModel.seat_on(&"sled")
 
 ## Extra turn on the home and shop screens, set by dragging.
 var turn_offset: float = 0.0
@@ -76,11 +94,64 @@ var _panic: SoftValue = SoftValue.new()
 var _grab: SoftValue = SoftValue.new()
 ## Goggles that are not worn all the time are drawn a few times, tiny, while loading.
 var _first_frames: int = 3
+## The aeroplane, the pack with the parachute, and the part of the flight that was shown last.
+var _plane: PlaneView
+var _chute_pack: Node3D
+var _part: PlaneRide.Phase = PlaneRide.Phase.NONE
+## The rider and the ride where that part began.
+var _part_from: Transform3D
+var _part_ride: Transform3D
+## Where the rider was in the last picture.
+var _was: Vector3
+## Seconds since the landing.
+var _settled: float = 100.0
+## 1 sitting in the plane like on a sled, whatever the ride is.
+var _sit: float = 0.0
+## 1 with the sticks strapped to the ride.
+var _stow: float = 0.0
+## How much the hands hold on to these places, as seen from the root of the rider.
+var _hold: float = 0.0
+var _hold_at: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _pulls: Array[SoftValue] = [SoftValue.new(), SoftValue.new()]
+var _hang_turn: SoftValue = SoftValue.new()
+var _hang_lean: SoftValue = SoftValue.new()
+var _tail_size: SoftValue = SoftValue.new(1.0)
+## The goggles, the fear and the hand at the goggles that the plane asks for.
+var _plane_worn: float = 0.0
+var _plane_fear: float = 0.0
+var _plane_grab: float = 0.0
+## The hot air balloon, how the rider holds on to it, and the part of the ride that was shown last.
+var _balloon: BalloonView
+var _aloft: BalloonPose
+var _aloft_part: BalloonRide.Phase = BalloonRide.Phase.NONE
+## The rope between the rider and the ride.
+var _rope: MeshInstance3D
+## The rider came down from the balloon and not from the plane.
+var _by_balloon: bool = false
+## How much the feet stand on these places, as seen from the root of the rider.
+var _stand: float = 0.0
+var _stand_at: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+## Both hands up for the ladder, the head up, and head and shoulders to the side.
+var _reach_up: SoftValue = SoftValue.new()
+var _head_up: SoftValue = SoftValue.new()
+var _aside_look: SoftValue = SoftValue.new()
+var _upright: SoftValue = SoftValue.new()
+var _longer: SoftValue = SoftValue.new()
+var _breeze: SoftValue = SoftValue.new(1.0)
+## How far the ladder carries the rider to the side of the balloon, and how fast the rider goes that way.
+var _swung: float = 0.0
+var _swung_speed: float = 0.0
 ## Snow stuck to the fur, one node for each lot that comes off.
 var _snow: Array[Node3D] = []
 
 
 func _ready() -> void:
+	_plane = run.get_node(^"Plane") as PlaneView
+	_balloon = run.get_node(^"Balloon") as BalloonView
+	_aloft = BalloonPose.new(run, _balloon)
+	_rope = ItemLook.add(self, ROPE, ItemLook.scenery())
+	_rope.top_level = true
+	_rope.visible = false
 	show_items(Profile.shared().ride(), Profile.shared().character())
 	run.rider.landed.connect(func(impact: float, seconds: float) -> void:
 		_squash_speed -= clampf(impact * 0.5, 1.0, 7.0)
@@ -114,6 +185,9 @@ func show_items(ride: RideDef, character: CharacterDef) -> void:
 	_person.body.add_child(_pack)
 	_pack.position = Vector3(0, 0.74, 0.56)
 	_pack.scale = Vector3.ONE * 1.15
+	_chute_pack = ItemLook.add(_person.body, CHUTE_PACK)
+	_chute_pack.position = Vector3(0, 0.52, 0.42)
+	_chute_pack.scale = Vector3.ONE * 0.001
 	_stick_snow()
 	_squash_speed = 3.0
 
@@ -150,7 +224,15 @@ func _process(delta: float) -> void:
 		_step_fall(delta)
 		return
 	var rider: SlopeRider = run.rider
+	if rider.plane.is_on():
+		_step_plane(delta, rider.plane)
+		return
+	if rider.balloon.is_on():
+		_step_balloon(delta, rider.balloon)
+		return
 	var riding: bool = run.state == SlopeRun.State.RIDING
+	_was = Vector3(run.view_x, run.view_y, 0.0)
+	_settle(delta)
 	# Leans a little ahead of the turn, so that the body answers the finger at once.
 	var lean: float = lerpf(run.view_side / run.tuning.side_speed, rider.steer, 0.35) if riding else 0.0
 	_bank = lerpf(_bank, lean, 1.0 - exp(-20.0 * delta))
@@ -189,13 +271,12 @@ func _process(delta: float) -> void:
 		var before: Basis = basis
 		rotation.x += flip
 		position += before * middle - basis * middle
-
-	var steps: int = maxi(1, ceili(delta / 0.01))
-	for i: int in steps:
-		_squash_speed += (-_squash * 260.0 - _squash_speed * 17.0) * delta / steps
-		_squash += _squash_speed * delta / steps
+	if _settled < 0.3:
+		# From hanging under the parachute to riding.
+		basis = Basis(_part_from.basis.get_rotation_quaternion().slerp(basis.get_rotation_quaternion(), smoothstep(0.0, 0.3, _settled)))
+	_spring(delta)
 	var off_ice: bool = not rider.grounded and rider.air_seconds > BUMP_SECONDS
-	var busy: bool = not riding or off_ice or rider.brake > 0.0 or rider.jet_left > 0.0 or run.flips.direction != 0 or _fright.look > 0.4 or _fright.grab > 0.1 or run.avalanche.is_fright() or run.wonder.is_on() or _gaze.grab > 0.1
+	var busy: bool = not riding or off_ice or rider.brake > 0.0 or rider.jet_left > 0.0 or run.flips.direction != 0 or _fright.look > 0.4 or _fright.grab > 0.1 or run.avalanche.is_fright() or run.wonder.is_on() or _gaze.grab > 0.1 or _reach_up.value > 0.2
 	# A pause or a fall stops the push where it is.
 	var turn: float = run.view_side / run.tuning.side_speed
 	var breathes: bool = _moments.step(delta, turn, not busy, _push.part >= 0.0)
@@ -206,20 +287,313 @@ func _process(delta: float) -> void:
 	_key = _push.pose()
 	_pose(bank, delta)
 	_pose_wonder()
+	_look_for_balloon(delta, rider.balloon)
 	_pose_fright()
 	_wave_back(delta, riding and not busy)
 	_drag_hand()
 	_shake_off(riding)
-	for i: int in 2:
-		_person.reach(i, _hands[i])
-	_place_feet()
-	_place_sticks()
-	_person.blink(_clock if _fear.value < 0.3 else 1.0)
+	_reach_for_ladder()
+	_move_limbs()
 	var still: float = 1.0 - smoothstep(0.0, 0.06, run.pace) if not riding else 0.0
 	_still = lerpf(_still, still, 1.0 - exp(-4.0 * delta))
 	_person.trail(delta, _clock, clampf(rider.forward_speed / 20.0, 0.0, 1.0) * (1.0 - _still), _still, _lie)
 	if breathes and riding and not flying and _person_kind != &"robot":
 		run.breathed.emit(_person.head.to_global(Vector3(0, 0.30, -0.85)))
+
+
+## The knees and the body give way and swing back. In small steps, so that slow pictures stay calm.
+func _spring(delta: float) -> void:
+	var steps: int = maxi(1, ceili(delta / 0.01))
+	for i: int in steps:
+		_squash_speed += (-_squash * 260.0 - _squash_speed * 17.0) * delta / steps
+		_squash += _squash_speed * delta / steps
+
+
+## Before the plane the goggles come down. After the landing the hands let go, and the sticks come back.
+func _settle(delta: float) -> void:
+	_settled += delta
+	if _part != PlaneRide.Phase.NONE or _aloft_part != BalloonRide.Phase.NONE:
+		_by_balloon = _aloft_part != BalloonRide.Phase.NONE
+		_part = PlaneRide.Phase.NONE
+		_aloft_part = BalloonRide.Phase.NONE
+		_part_from = transform
+		_settled = 0.0
+		_rope.visible = false
+		_stand = 0.0
+		for limb: Limb in _person.arms + _person.legs:
+			limb.stretch = 1.0
+	_sit = 0.0
+	# After the balloon the hands and the sticks are free already.
+	_stow = minf(_stow, 1.0 - smoothstep(0.25, 0.80, _settled))
+	_hold = minf(_hold, 1.0 - smoothstep(0.05, 0.40, _settled))
+	_tail_size.follow(1.0, 14.0, delta)
+	_dress_for_plane(0.0 if _by_balloon else 1.0 - smoothstep(0.15, 0.50, _settled))
+	var good: bool = run.rider.balloon.is_good_landing if _by_balloon else run.rider.plane.is_good_landing
+	_plane_fear = 0.0 if good else 0.5 * (1.0 - smoothstep(0.4, 1.2, _settled))
+	_plane_worn = 0.0 if _by_balloon else 1.0 - smoothstep(0.9, 1.3, _settled)
+	_plane_grab = 0.0
+	var ahead: float = run.planes.spot.z - run.view_distance
+	if run.rider.grounded and ahead > 0.0 and ahead < GOGGLES_FROM + 6.0 and run.state == SlopeRun.State.RIDING:
+		_plane_worn = maxf(_plane_worn, smoothstep(GOGGLES_FROM, 38.0, ahead))
+		_plane_grab = smoothstep(GOGGLES_FROM + 6.0, GOGGLES_FROM, ahead) * smoothstep(34.0, 38.0, ahead)
+
+
+## The pack on the back, and the tail, which is curled up small in the cockpit.
+func _dress_for_plane(pack: float) -> void:
+	_chute_pack.visible = pack > 0.01
+	_chute_pack.scale = Vector3.ONE * maxf(pack, 0.001)
+	if _person.skin.bones.has(&"tail_0"):
+		(_person.skin.bones[&"tail_0"] as Node3D).scale = Vector3.ONE * _tail_size.value
+
+
+## From the leap into the plane until the feet touch the snow.
+func _step_plane(delta: float, ride: PlaneRide) -> void:
+	var rider: SlopeRider = run.rider
+	var time: float = ride.view_time(Engine.get_physics_interpolation_fraction())
+	var here: Vector3 = Vector3(run.view_x, run.view_y, 0.0)
+	if ride.phase != _part:
+		_part = ride.phase
+		# From the seat on, the height of the rider counts from there and not from the skis.
+		var was: Vector3 = _was + (Vector3(0.0, PlaneRide.JUMP_FROM, 0.0) if ride.phase == PlaneRide.Phase.JUMP else Vector3.ZERO)
+		_part_from = transform.translated(-was)
+		_part_ride = (transform * _vehicle.transform).translated(-was)
+	_was = here
+	var falling: bool = ride.is_falling()
+	_leave_the_snow(delta)
+	_plane_worn = 1.0
+	var open: float = 0.04
+	var place: Transform3D = _plane.seat()
+	var ride_at: Transform3D = _plane.belly()
+	var pack: float = 1.0
+	_hold_at = [Vector3(-1.0, 1.0, 1.0) * ON_STICK, ON_STICK]
+	match ride.phase:
+		PlaneRide.Phase.BOARD:
+			var part: float = clampf(time / ride.board_seconds, 0.0, 1.0)
+			var way: float = smoothstep(0.10, 0.94, part)
+			var from: Transform3D = _part_from.translated(here)
+			place = Transform3D(_mixed(from, place, way), from.origin.lerp(place.origin, way) + Vector3(0.0, LEAP * 4.0 * way * (1.0 - way), 0.0))
+			_stow = smoothstep(0.30, 1.0, part)
+			_sit = way
+			_hold = way * way
+			for i: int in 2:
+				_hold_at[i] = _hold_at[i].lerp(Vector3(-1.05 if i == 0 else 1.05, 2.1, 0.0), sin(PI * way))
+			var ground: Transform3D = _part_ride.translated(here)
+			ride_at = Transform3D(_mixed(ground, ride_at, _stow), ground.origin.lerp(ride_at.origin, _stow))
+			pack = smoothstep(0.55, 0.90, part)
+		PlaneRide.Phase.ROLL:
+			_sit = 1.0
+		PlaneRide.Phase.FLY:
+			_sit = 1.0
+			_plane_fear = 0.25 * smoothstep(0.0, 0.2, time) * (1.0 - smoothstep(0.7, 1.3, time)) + 0.45 * _plane.spin_much
+		PlaneRide.Phase.JUMP:
+			place = _jump(time, here)
+			open = 0.04
+			_plane_fear = 0.85 * smoothstep(0.05, 0.25, time) * (1.0 - smoothstep(1.2, 1.9, time))
+			for i: int in 2:
+				_hold_at[i] = Vector3(-1.12 if i == 0 else 1.12, 1.62 + 0.10 * sin(_clock * 15.0 + i * 2.0), 0.12)
+			# The ride drops out of its hooks, and the rider falls down onto it.
+			var caught: float = smoothstep(0.45, 1.65, time)
+			_sit = 1.0 - caught
+			var loose: Transform3D = _part_ride.translated(here + Vector3(0.0, -6.9 * time, 0.0))
+			ride_at = Transform3D(_mixed(loose, place, caught), loose.origin.lerp(place.origin, caught))
+		PlaneRide.Phase.CHUTE:
+			_sit = 0.0
+			open = maxf(0.04, smoothstep(0.0, 0.6, time) * (1.0 + 0.16 * sin(time * 9.0) * exp(-3.0 * time)))
+			place = _hang(delta, time, here)
+			ride_at = place
+			_plane_fear = 0.6 * (1.0 - smoothstep(0.2, 1.0, time))
+			for i: int in 2:
+				_hold_at[i] = Vector3(-ON_HANDLE.x if i == 0 else ON_HANDLE.x, ON_HANDLE.y - PULL_DOWN * _pulls[i].value, ON_HANDLE.z)
+	transform = place
+	_vehicle.visible = true
+	_vehicle.transform = place.affine_inverse() * ride_at
+	_tail_size.follow(1.0 if falling else 0.3, 14.0, delta)
+	_dress_for_plane(pack)
+	_sit_down(delta, _bank * (0.6 if not falling else 0.0))
+	_move_limbs()
+	_person.trail(delta, _clock, clampf(rider.forward_speed / 20.0, 0.0, 1.0), 0.0, 0.0)
+	if falling:
+		for i: int in 2:
+			_plane.chute.hands[i] = _person.grip(i, _person_root.transform)
+		_plane.chute.fly(place, delta, open, Vector2(_pulls[0].value, _pulls[1].value))
+
+
+## What the plane and the balloon share: nothing touches the snow any more.
+func _leave_the_snow(delta: float) -> void:
+	_bank = lerpf(_bank, clampf(run.view_side / run.tuning.side_speed, -1.0, 1.0), 1.0 - exp(-12.0 * delta))
+	_air = _air_ease.follow(0.0, 16.0, delta)
+	_stick_work = _stick_ease.follow(0.0, 15.0, delta)
+	_drag = _drag_ease.follow(0.0, 15.0, delta)
+	_pitch = lerpf(_pitch, 0.0, 1.0 - exp(-14.0 * delta))
+	_yaw = 0.0
+	_fly = lerpf(_fly, 0.0, 1.0 - exp(-7.0 * delta))
+	_lie_part = 0.0
+	_lie = 0.0
+	_pack.visible = false
+	_settled = 0.0
+	_stow = 1.0
+	_hold = 1.0
+	_plane_worn = 0.0
+	_plane_fear = 0.0
+	_plane_grab = 0.0
+	run.hand_hits.clear()
+
+
+## The pose of the body, which sits like on a sled where _sit says so.
+func _sit_down(delta: float, bank: float) -> void:
+	_step_fright(delta)
+	_push.step(delta, run.rider.elapsed, false, false, false)
+	_key = _push.pose()
+	_spring(delta)
+	_pose(bank, delta)
+	if _sit > 0.0:
+		_person_root.position = _person_root.position.lerp(_pilot.body, _sit)
+		_person.body.rotation.y = lerpf(_person.body.rotation.y, 0.0, _sit)
+		# The pilot looks into the turn.
+		_person.head.rotation.y = lerpf(_person.head.rotation.y, -_bank * 0.5, _sit)
+
+
+## Arms, legs and sticks, when the pose of the body is complete.
+func _move_limbs() -> void:
+	_hold_on()
+	for i: int in 2:
+		_person.reach(i, _hands[i])
+	_place_feet()
+	_place_sticks()
+	_strap_sticks()
+	_person.blink(_clock if _fear.value < 0.3 else 1.0)
+
+
+## From the leap to the ladder until the feet touch the snow.
+func _step_balloon(delta: float, ride: BalloonRide) -> void:
+	var time: float = ride.view_time(Engine.get_physics_interpolation_fraction())
+	var here: Vector3 = Vector3(run.view_x, run.view_y, 0.0)
+	if ride.phase != _aloft_part:
+		if _aloft_part == BalloonRide.Phase.NONE:
+			_aloft.reached = _reach_up.value
+		_aloft_part = ride.phase
+		# The rider lets go beside the middle of the balloon, where the ladder swung to.
+		var was: Vector3 = _was + (Vector3(ride.swing.x, 0.0, 0.0) if ride.phase == BalloonRide.Phase.JUMP else Vector3.ZERO)
+		_part_from = transform.translated(-was)
+		_part_ride = (transform * _vehicle.transform).translated(-was)
+	_was = here
+	_leave_the_snow(delta)
+	_reach_up.value = 0.0
+	_aloft.step(delta, time, here, _part_from, _part_ride, _kind)
+	transform = _aloft.place
+	var inwards: Transform3D = transform.affine_inverse()
+	_vehicle.visible = true
+	_vehicle.transform = inwards * _aloft.ride_at
+	for i: int in 2:
+		_hold_at[i] = inwards * _aloft.hands[i]
+		_stand_at[i] = inwards * _aloft.feet[i]
+	_hold = _aloft.hold
+	_stand = _aloft.stand
+	_stow = _aloft.stow
+	_sit = _aloft.stow
+	_plane_fear = _aloft.fear
+	if ride.phase == BalloonRide.Phase.DOWN:
+		var off: float = transform.origin.x - here.x
+		_swung_speed = lerpf(_swung_speed, run.view_side + (off - _swung) / maxf(delta, 0.001), 1.0 - exp(-12.0 * delta)) if time > 0.05 else run.view_side
+		_swung = off
+		ride.swing = Vector2(off, clampf(_swung_speed, -7.0, 7.0))
+	_rope.visible = _aloft.roped
+	if _rope.visible:
+		BalloonView.stretch(_rope, _aloft.rope_top(), _aloft.rope_end(), 0.035)
+	_tail_size.follow(0.55 if ride.phase == BalloonRide.Phase.FLY else 1.0, 14.0, delta)
+	_dress_for_plane(0.0)
+	_sit_down(delta, 0.0)
+	_look_around(delta, _aloft.up, _aloft.look, _aloft.lean)
+	var stretch: float = _longer.follow(_aloft.longer, 9.0, delta) * _hold
+	for i: int in 2:
+		_person.arms[i].stretch = 1.0 + stretch
+		_person.legs[i].stretch = 1.0 + 0.18 * _stand
+	_move_limbs()
+	# A balloon goes with the wind, so up there the air stands still.
+	_person.trail(delta, _clock, _breeze.follow(0.25 if ride.phase == BalloonRide.Phase.FLY else clampf(run.rider.forward_speed / 20.0, 0.0, 1.0), 3.0, delta), 0.0, 0.0)
+
+
+func _look_around(delta: float, up: float, aside: float, lean: float) -> void:
+	var back: float = _upright.follow(lean, 9.0, delta)
+	var turned: float = _aside_look.follow(aside, 8.0, delta)
+	_person.body.rotation.x += back
+	_person.body.rotation.y -= 0.85 * turned
+	_person.head.rotation.x += _head_up.follow(up, 9.0, delta) - 0.75 * back
+	_person.head.rotation.y -= 1.42 * turned
+
+
+## On the snow the rider looks up at the balloon that comes down, and lifts both hands when the ladder is close.
+func _look_for_balloon(delta: float, ride: BalloonRide) -> void:
+	var up: float = 0.0
+	var aside: float = 0.0
+	var close: float = 0.0
+	if ride.phase == BalloonRide.Phase.CALL:
+		up = 0.42 * smoothstep(0.2, 0.7, ride.time) * (1.0 - smoothstep(4.6, BalloonRide.CALL_SECONDS, ride.time) * 0.3)
+		aside = 0.18 * clampf((ride.x - run.view_x) / 12.0, -1.0, 1.0)
+	elif ride.phase == BalloonRide.Phase.REACH:
+		up = 0.30
+		close = smoothstep(6.5, 2.4, ride.ahead - BalloonRide.HOLD) * (1.0 - smoothstep(1.2, 2.4, absf(run.view_x - ride.x)))
+	_look_around(delta, up, aside, 0.0)
+	_reach_up.follow(0.9 * smoothstep(0.45, 1.0, close), 12.0, delta)
+
+
+func _reach_for_ladder() -> void:
+	var part: float = _reach_up.value if _reach_up.value > 0.001 else 0.0
+	_person.arms[0].stretch = 1.0 + 0.12 * part
+	if part <= 0.0:
+		return
+	var inwards: Transform3D = _person.to_body(_person_root.transform)
+	for i: int in 2:
+		var goal: Vector3 = FOR_LADDER * Vector3(-1.0 if i == 0 else 1.0, 1.0, 1.0) + Vector3(0.0, 0.06 * sin(_clock * 9.0 + i * 2.0), 0.0)
+		_hands[i] = _hands[i].lerp(inwards * goal, part)
+		_person.arms[i].stretch = maxf(_person.arms[i].stretch, 1.0 + 0.12 * part)
+
+
+## One backward flip out of the seat, then flat on the wind with open arms.
+func _jump(time: float, here: Vector3) -> Transform3D:
+	var flat: Quaternion = Quaternion.from_euler(Vector3(-0.42 + 0.05 * sin(_clock * 5.0), 0.0, -run.view_side * 0.03 + 0.08 * sin(_clock * 3.1)))
+	var turn: Quaternion = _part_from.basis.get_rotation_quaternion().slerp(flat, smoothstep(0.0, 0.8, time))
+	var over: Quaternion = Quaternion(Vector3.RIGHT, smoothstep(0.12, 1.25, time) * TAU * (0.0 if Settings.calm else 1.0))
+	var middle: Vector3 = Vector3(0.0, 1.3, 0.1)
+	return Transform3D(Basis(turn * over), here + _part_from.origin * exp(-3.5 * time) + turn * (middle - over * middle))
+
+
+## Far below the cloth the rider swings like a pendulum.
+func _hang(delta: float, time: float, here: Vector3) -> Transform3D:
+	var steer: float = run.rider.steer
+	var dive: float = 0.8 if run.rider.diving else 0.0
+	_pulls[0].follow(clampf(clampf(-steer, 0.0, 1.0) + dive, 0.0, 1.0), 9.0, delta)
+	_pulls[1].follow(clampf(clampf(steer, 0.0, 1.0) + dive, 0.0, 1.0), 9.0, delta)
+	var swing: float = 0.55 * exp(-1.5 * time) * sin(time * 3.6)
+	var turned: float = _hang_turn.follow(-run.view_side * 0.045, 4.0, delta)
+	var lean: float = _hang_lean.follow(-(steer * run.tuning.chute_steer - run.view_side) * 0.045 - run.view_side * 0.030, 5.0, delta)
+	var hang: Quaternion = Quaternion.from_euler(Vector3(-0.06 + swing + 0.05 * (_pulls[0].value + _pulls[1].value), turned, lean + 0.03 * sin(_clock * 1.9)))
+	return Transform3D(Basis(_part_from.basis.get_rotation_quaternion().slerp(hang, smoothstep(0.0, 0.45, time))), here)
+
+
+static func _mixed(from: Transform3D, to: Transform3D, part: float) -> Basis:
+	return Basis(from.basis.get_rotation_quaternion().slerp(to.basis.get_rotation_quaternion(), part))
+
+
+## Puts the hands where they hold on in the plane and under the parachute.
+func _hold_on() -> void:
+	if _hold <= 0.0:
+		return
+	if _settled > 0.0:
+		_hold_at = [Vector3(-0.95, 1.9, 0.0), Vector3(0.95, 1.9, 0.0)]
+	var inwards: Transform3D = _person.to_body(_person_root.transform)
+	for i: int in 2:
+		_hands[i] = _hands[i].lerp(inwards * _hold_at[i], _hold)
+
+
+## In the flight the sticks lie along both sides of the ride.
+func _strap_sticks() -> void:
+	if _stow <= 0.0:
+		return
+	var low: float = 0.44 if _kind == &"sled" else 0.20
+	for i: int in 2:
+		var slot: Transform3D = _vehicle.transform * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(-0.50 if i == 0 else 0.50, low, 0.75))
+		_sticks[i].transform = _sticks[i].transform.interpolate_with(slot, _stow)
 
 
 ## Follows the avalanche, and moves the face and the goggles.
@@ -230,15 +604,15 @@ func _step_fright(delta: float) -> void:
 	_sky_side.follow(_gaze.side, 5.0, delta)
 	_awe.follow(_gaze.awe, 12.0, delta)
 	_open_arms.follow(_gaze.arms, 9.0, delta)
-	var worn: float = maxf(_fright.worn, _gaze.worn)
-	var pair: float = maxf(_fright.pair, _gaze.pair)
+	var worn: float = maxf(maxf(_fright.worn, _gaze.worn), _plane_worn)
+	var pair: float = maxf(maxf(_fright.pair, _gaze.pair), minf(1.0, _plane_worn * 2.0))
 	_eye_look.follow(_fright.look, 26.0, delta)
 	_head_look.follow(_fright.look, 13.0, delta)
 	_body_look.follow(_fright.look, 10.0, delta)
-	_fear.follow(_fright.fear, 14.0, delta)
+	_fear.follow(maxf(_fright.fear, _plane_fear), 14.0, delta)
 	_hear.follow(_fright.hear, 18.0, delta)
 	_panic.follow(_fright.panic, 18.0, delta)
-	_grab.follow(maxf(_fright.grab, _gaze.grab) * (1.0 - _lie), 18.0, delta)
+	_grab.follow(maxf(maxf(_fright.grab, _gaze.grab), _plane_grab) * (1.0 - _lie), 18.0, delta)
 	_person.show_fear(_fear.value, _hear.value, _eye_look.value - _head_look.value, worn, _clock)
 	_person.show_awe(_awe.value, _clock)
 	_person.goggles.wear(worn, _fright.glint)
@@ -368,7 +742,7 @@ func _place_sticks() -> void:
 		var working: Vector3 = Vector3(ahead.x * out, -drop, ahead.y * out) / _stick_length
 		var free: Vector3 = Vector3(side * 0.22, -0.62, 0.80).lerp(Vector3(side * 0.24, -1.0, -0.16), _still).normalized()
 		var way: Vector3 = free.slerp(working, _stick_work)
-		var up: float = maxf(maxf(_panic.value, _open_arms.value), _grab.value if i == 1 else _greet.value)
+		var up: float = maxf(maxf(maxf(_panic.value, _open_arms.value), _grab.value if i == 1 else _greet.value), _reach_up.value)
 		if up > 0.001:
 			way = way.slerp((_person.body.basis.orthonormalized() * Vector3(side * 0.70, -0.55 + 0.1 * sin(_clock * 31.0 + i), 0.45)).normalized(), up)
 		if side * _drag > 0.0:
@@ -455,6 +829,11 @@ func _place_feet() -> void:
 		var side: float = -1.0 if i == 0 else 1.0
 		var foot: Transform3D = inwards * _person.seat.feet[i]
 		var knee: Vector3 = _person.seat.knees
+		if _sit > 0.0:
+			foot = foot.orthonormalized().interpolate_with((inwards * _pilot.feet[i]).orthonormalized(), _sit)
+			knee = knee.lerp(_pilot.knees, _sit)
+		if _stand > 0.0:
+			foot.origin = foot.origin.lerp(inwards * _stand_at[i], _stand)
 		if _lie > 0.0:
 			var kick: float = 0.10 * sin(_clock * 7.0 + PI * i)
 			foot = foot.orthonormalized().interpolate_with(Transform3D(Basis(Vector3.RIGHT, -0.9), Vector3(side * 0.20, -0.52, 0.06 + kick)), _lie)
@@ -465,6 +844,7 @@ func _place_feet() -> void:
 ## The rider is thrown off to the side, towards the camera, tumbles in the snow and ends up sitting with stars around the head.
 func _start_fall() -> void:
 	_lie = 0.0
+	_rope.visible = false
 	_place_vehicle()
 	run.stick_hits.clear()
 	run.hand_hits.clear()

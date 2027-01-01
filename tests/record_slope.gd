@@ -1,6 +1,8 @@
 extends SceneTree
 ## Plays the slope with a simple bot. Use with --write-movie.
 ## life_<kind of scene> shows a scene on the mountains, life_<kind>_<n> its n-th place.
+## plane_<seconds of flight> takes the first aeroplane, with _roll it turns over in the air, and plane_ghost has a ghost beside it.
+## balloon_<seconds of flight> takes the first hot air balloon, with _<phase>_<n> from n tenths of a second into that part, and balloon_ghost has a ghost beside it.
 ## Modes: home, gallery, or ride / fly / ice / flips / crash / tree / ghost / ghostfall / brake / sharp / avalanche / buried / hit, which take a ride and a character: tree comet ember.
 
 
@@ -39,6 +41,15 @@ class Bot extends Node:
 				_go_to(Route.middle(kind, 0) - Route.HALVES[kind] - 75.0)
 			elif mode.begins_with("life_"):
 				_go_to(_scene_at())
+			elif mode.begins_with("plane"):
+				run.tuning.plane_seconds = maxf(float(mode.split("_")[1]) if mode.contains("_") else 12.0, 4.0)
+				_go_to(run.planes.spot.z - 55.0)
+				_catch_up()
+			elif mode.begins_with("balloon"):
+				run.tuning.balloon_seconds = maxf(float(mode.split("_")[1]) if mode.contains("_") else 16.0, 5.0)
+				_go_to(run.balloons.spot.z - 60.0)
+				_catch_up()
+				_skip_to()
 		if mode == "buried" and run.avalanche.left > 0.0 and run.avalanche.left < Avalanche.SECONDS - 2.0:
 			run.avalanche.gap = minf(run.avalanche.gap, 0.1)
 		# A crash while the avalanche is still far behind.
@@ -66,10 +77,42 @@ class Bot extends Node:
 			Input.parse_input_event(key)
 		if mode == "tree":
 			goal = SlopeBot.next_obstacle(run.get_node("Scenery") as Scenery, run.rider)
+		if run.rider.plane.is_falling():
+			var end: Vector3 = run.rider.plane.forecast(run.rider)
+			goal = run.rider.x + 2.0 * (run.terrain.path_x(end.y) - end.x)
+		elif mode.begins_with("plane"):
+			goal = run.coins.sky_x(run.rider.distance + 14.0) if run.rider.plane.is_seated() else run.terrain.path_x(run.rider.distance + 12.0)
+		elif mode.begins_with("balloon"):
+			goal = SlopeBot.balloon_goal(run.rider, run.terrain, run.coins)
+			input.lifting = run.rider.balloon.is_on() and run.coins.sky_above(run.rider, 26.0) > 0.0
 		input.steer = clampf((goal - run.rider.x) / 6.0, -1.0, 1.0)
+		if mode.ends_with("_roll") and run.rider.plane.phase == PlaneRide.Phase.FLY and run.rider.plane.time > 2.0 and run.rider.plane.time < 5.0:
+			input.steer = 1.0
 		# Full turns from one side to the other.
 		if mode == "sharp" and run.state == SlopeRun.State.RIDING:
 			input.steer = 1.0 if fmod(_time, 3.0) < 1.5 else -1.0
+
+	## Steps the rules without a picture until this part of the balloon ride.
+	func _skip_to() -> void:
+		var words: PackedStringArray = mode.split("_")
+		if words.size() < 4:
+			return
+		var part: BalloonRide.Phase = BalloonRide.Phase[words[2].to_upper()]
+		var ride: BalloonRide = run.rider.balloon
+		for i: int in 60 * 60:
+			if ride.phase == part and ride.time >= float(words[3]) / 10.0:
+				return
+			input.steer = clampf((SlopeBot.balloon_goal(run.rider, run.terrain, run.coins) - run.rider.x) / 6.0, -1.0, 1.0)
+			input.lifting = ride.is_on() and run.coins.sky_above(run.rider, 26.0) > 0.0
+			run._physics_process(1.0 / 60.0)
+
+	## Rides right behind the ghost, which takes a plane or a balloon of its own.
+	func _catch_up() -> void:
+		if run.ghost == null:
+			return
+		while run.ghost.place(run.rider.elapsed).z < run.rider.distance + 14.0 and run.rider.elapsed < run.ghost.seconds():
+			run.rider.elapsed += 0.1
+		run.remember()
 
 	## look_<kind>_<n> is a close view, from beside the scene. With _l it shows the left mountain.
 	func _look_closer() -> void:
@@ -158,8 +201,8 @@ func _initialize() -> void:
 		profile.owned_characters.append(StringName(args[2]))
 		profile.character_id = StringName(args[2])
 	Profile.use(profile)
-	if args.size() > 0 and args[0].begins_with("ghost"):
-		_add_ghost(profile, 8.0 if args[0] == "ghostfall" else 40.0)
+	if args.size() > 0 and args[0].contains("ghost"):
+		_add_ghost(profile, 8.0 if args[0] == "ghostfall" else 100.0 if args[0] == "plane_ghost" else 220.0 if args[0] == "balloon_ghost" else 40.0)
 	Settings.path = "user://recording_settings.cfg"
 	var scene: SlopeRun = (load("res://core/slope_run.tscn") as PackedScene).instantiate() as SlopeRun
 	var bot: Bot = Bot.new()
@@ -180,12 +223,18 @@ func _add_ghost(profile: Profile, seconds: float) -> void:
 	var rider: SlopeRider = SlopeRider.new(tuning, terrain)
 	var flips: Flips = Flips.new(tuning)
 	var track: GhostTrack = GhostTrack.new(7, &"comet", &"waddle")
+	var planes: PlaneLine = PlaneLine.new(terrain)
+	var balloons: BalloonLine = BalloonLine.new(terrain)
 	rider.start(1.08)
 	track.record(rider, 0.0)
 	for i: int in roundi(seconds * 60.0):
 		rider.steer = clampf((terrain.path_x(rider.distance + 22.0) - rider.x) / 6.0, -1.0, 1.0)
 		rider.step(1.0 / 60.0)
-		if not rider.grounded:
+		if balloons.step(rider):
+			rider.call_balloon()
+		if planes.step(rider):
+			rider.board(planes.take())
+		if not rider.grounded and not rider.is_flying():
 			flips.start(1, rider)
 		if i == 60 * 11:
 			rider.start_jet()

@@ -101,6 +101,16 @@ func mountain(distance: float) -> float:
 	return MOUNTAIN * sin(angle - MOUNTAIN_LEAN * sin(angle))
 
 
+## The land without the short hills, ramps and ice. The aeroplane and the parachute follow it. "height" is never more than
+## 14 m above it between the banks.
+func lie(distance: float) -> float:
+	return mountain(distance) + (0.72 + 0.28 * sin(_phase(2, distance))) * 6.4 * sin(_phase(0, distance))
+
+
+func lie_slope(distance: float) -> float:
+	return lie(distance + 0.5) - lie(distance - 0.5)
+
+
 ## Flying height of the jetpack.
 func cruise(distance: float) -> float:
 	return mountain(distance) + CRUISE

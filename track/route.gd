@@ -23,6 +23,10 @@ const KINDS: Array[StringName] = [RACE, GORGE, FOREST, LANTERNS]
 const MIDDLES: Array[float] = [0.0, 595.0, 1270.0, 1530.0]
 const HALVES: Array[float] = [75.0, 85.0, 110.0, 65.0]
 const TAKES: Array[float] = [0.5, 6.0, 2.0, 0.5]
+## The rope bridge hangs this many metres after the middle of the gorge.
+const BRIDGE: float = 20.0
+## Strings hang up to this far from the middle of a race and of the lanterns.
+const STRINGS: float = 76.0
 
 
 ## Half the width of the valley.
@@ -52,6 +56,22 @@ static func kind_at(distance: float) -> StringName:
 ## The middle of the n-th stretch of a kind.
 static func middle(kind: int, n: int) -> float:
 	return FIRST + n * PERIOD + MIDDLES[kind]
+
+
+## The end of the pennants or lamps that hang over this place or begin within the next metres. 0 when there are none.
+static func strings_until(distance: float, within: float) -> float:
+	var end: float = 0.0
+	for kind: int in [0, 3]:
+		var n: int = maxi(0, ceili((distance - STRINGS - middle(kind, 0)) / PERIOD))
+		if middle(kind, n) - STRINGS < distance + within:
+			end = maxf(end, middle(kind, n) + STRINGS)
+	return end
+
+
+## Metres from here to the nearest rope bridge. Below 0 when it is behind.
+static func near_bridge(distance: float) -> float:
+	var n: int = maxi(0, roundi((distance - FIRST - MIDDLES[1] - BRIDGE) / PERIOD))
+	return middle(1, n) + BRIDGE - distance
 
 
 ## For the shader, up to four stretches around a place: metres ahead, half length, how much narrower, and 1 for walls.

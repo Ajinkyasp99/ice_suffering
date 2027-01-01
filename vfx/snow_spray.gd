@@ -69,6 +69,16 @@ func _process(delta: float) -> void:
 			_hand_owed -= 1.0
 			# A fan, up and out to the side of the hand.
 			_grain(hand, Vector3(side * _rng.randf_range(0.5, 6.0), _rng.randf_range(1.0, 4.8), _rng.randf_range(1.0, 6.0)), _rng.randf_range(0.3, 0.65))
+	var plane: PlaneRide = rider.plane
+	if (plane.phase == PlaneRide.Phase.ROLL or plane.phase == PlaneRide.Phase.BOARD) and run.view_y - run.terrain.height(run.view_x, run.view_distance) < 0.4:
+		# The skis of the plane plough, and the propeller blows loose snow back.
+		_owed += delta * (480.0 if plane.phase == PlaneRide.Phase.ROLL else 200.0)
+		while _owed >= 1.0:
+			_owed -= 1.0
+			var side: float = -1.0 if _rng.randf() < 0.5 else 1.0
+			var x: float = run.view_x + side * _rng.randf_range(1.1, 1.5)
+			var z: float = _rng.randf_range(-1.6, 1.0)
+			_grain(Vector3(x, run.terrain.height(x, run.view_distance - z) + 0.08, z), Vector3(side * _rng.randf_range(0.8, 4.5), _rng.randf_range(0.6, 3.4), _rng.randf_range(4.0, 12.0)), _rng.randf_range(0.25, 0.65))
 	if rider.jet_left > 0.0:
 		# Puffs of steam under the jetpack.
 		_owed += delta * 90.0

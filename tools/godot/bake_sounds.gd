@@ -1,6 +1,6 @@
 extends SceneTree
 ## Makes every sound and the three music layers in audio/. All of it is computed here, so nothing is borrowed.
-## Usage: godot --headless --path . --script res://tools/godot/bake_sounds.gd -- [effects|music_base|music_drums|music_lead]
+## Usage: godot --headless --path . --script res://tools/godot/bake_sounds.gd -- [effects|burner|music_base|music_drums|music_lead]
 
 const RATE: int = 22050
 const BPM: float = 116.0
@@ -17,6 +17,7 @@ func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	match args[0] if args.size() > 0 else "effects":
 		"effects": _effects()
+		"burner": _burner()
 		"music_base": _music_base()
 		"music_drums": _music_drums()
 		"music_lead": _music_lead()
@@ -46,6 +47,18 @@ func _effects() -> void:
 	_save("ice", _loop_noise(1.5, 0.75, 0.25, 9), 0.4)
 	_save("rumble", _loop_noise(3.0, 0.012, 0.45, 7), 0.8)
 	_save("jet", _loop_noise(1.5, 0.12, 0.2, 21), 0.55)
+	_save("plane", _engine(2.0), 0.6)
+	_burner()
+	_save("chute", _mix(0.95, [_hiss(0.09, 1.0, 45.0, 0.55), _sweep(170.0, 60.0, 0.22, 0.8, 14.0), _later(_flutter(0.8), 0.06)]), 0.8)
+
+
+## The burner of the hot air balloon: a deep roar with the hiss of gas over it.
+func _burner() -> void:
+	var out: PackedFloat32Array = _loop_noise(2.0, 0.13, 0.12, 9)
+	var gas: PackedFloat32Array = _loop_noise(2.0, 0.75, 0.10, 14)
+	for i: int in out.size():
+		out[i] = out[i] * 1.0 + gas[i] * 0.10
+	_save("burner", out, 0.75)
 
 
 ## Soft chords, a round bass and slow bells. Plays all the time.
@@ -179,6 +192,31 @@ func _loop_noise(seconds: float, bright: float, sway: float, swells: int) -> Pac
 		var part: float = clampf(float(i) / fade, 0.0, 1.0)
 		var joined: float = raw[i] * sqrt(part) + raw[size + i] * sqrt(1.0 - part) if i < fade else raw[i]
 		out[i] = joined * (1.0 - sway * 0.5 * (1.0 + sin(TAU * swells * i / size)))
+	return out
+
+
+## The engine of the aeroplane at full power: two rough notes, cut by the blades of the propeller. Whole waves fit into
+## it, so its end joins its start.
+func _engine(seconds: float) -> PackedFloat32Array:
+	var out: PackedFloat32Array = []
+	out.resize(roundi(seconds * RATE))
+	for i: int in out.size():
+		var t: float = float(i) / RATE
+		var value: float = 0.0
+		for n: int in range(1, 15):
+			# The upper part of a rough note is softer, but not gone, or a phone would play nothing.
+			var share: float = 1.0 / (n * (1.0 + n * n * 0.012))
+			value += share * (sin(TAU * 74.0 * n * t) + 0.8 * sin(TAU * 111.5 * n * t + 1.0))
+		out[i] = value * (0.62 + 0.38 * sin(TAU * 27.0 * t)) * (1.0 + 0.08 * sin(TAU * 1.5 * t))
+	return out
+
+
+## Cloth that beats in the wind, and gets quiet.
+func _flutter(seconds: float) -> PackedFloat32Array:
+	var out: PackedFloat32Array = _hiss(seconds, 0.9, 4.0, 0.2)
+	for i: int in out.size():
+		var t: float = float(i) / RATE
+		out[i] *= 0.35 + 0.65 * absf(sin(PI * (26.0 * t - 9.0 * t * t)))
 	return out
 
 

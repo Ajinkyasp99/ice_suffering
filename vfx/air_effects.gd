@@ -26,7 +26,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_kick = move_toward(_kick, 0.0, delta / 1.3)
-	var wanted: float = clampf((0.15 + run.pace * 1.1 + _kick + 0.25 * run.rider.on_ice + 0.35 * float(run.rider.jet_left > 0.0) + 0.4 * float(run.rush.is_on())) * float(run.state == SlopeRun.State.RIDING), 0.0, 1.0)
+	# A balloon goes with the wind, so up there no air rushes past.
+	var wanted: float = clampf((0.15 + run.pace * 1.1 + _kick + 0.25 * run.rider.on_ice + 0.35 * float(run.rider.is_flying()) + 0.4 * float(run.rush.is_on())) * float(run.state == SlopeRun.State.RIDING and not run.rider.balloon.in_basket()), 0.0, 1.0)
 	_lines = lerpf(_lines, wanted, 1.0 - exp(-5.0 * delta))
 	speed_lines.amount = _lines * (0.3 if Settings.calm else 1.0)
 	_snowfall.visible_instance_count = FLAKES + roundi(STORM_FLAKES * run.mood.storm)

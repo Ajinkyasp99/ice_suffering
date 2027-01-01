@@ -43,6 +43,6 @@ func step(delta: float, rider: SlopeRider) -> void:
 		if left <= 0.0:
 			left = 0.0
 			ended.emit()
-	elif not rider.grounded and rider.jet_left <= 0.0:
+	elif not rider.grounded and not rider.is_flying():
 		add(AIR_SECOND * delta)
 	rider.extra_speed = move_toward(rider.extra_speed, SPEED if is_on() else 0.0, SPEED_EASE * delta)

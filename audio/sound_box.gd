@@ -3,8 +3,8 @@ extends Node
 ## Plays every sound. It lives outside the scene, so the music goes on when a new ride starts.
 ## Web exports cannot make sound in code, so everything is a file and only volume and pitch change.
 
-const EFFECTS: Array[String] = ["coin", "click", "hop", "land", "flip", "close", "jump", "power", "rush", "goal", "gift", "best", "buy", "shield", "crash"]
-const LOOPS: Array[String] = ["wind", "ice", "rumble", "jet"]
+const EFFECTS: Array[String] = ["coin", "click", "hop", "land", "flip", "close", "jump", "power", "rush", "goal", "gift", "best", "buy", "shield", "crash", "chute"]
+const LOOPS: Array[String] = ["wind", "ice", "rumble", "jet", "plane", "burner"]
 const LAYERS: Array[String] = ["music_base", "music_drums", "music_lead"]
 const VOICES: int = 10
 const SILENT: float = 0.004

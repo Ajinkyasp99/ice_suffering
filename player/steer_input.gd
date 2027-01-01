@@ -5,6 +5,7 @@ extends Node
 ## Pull down on the snow and hold to slow down. Push up and hold to go faster.
 ## Keyboard: arrows or WASD to steer, Space to hop, Up to go faster, Down to slow down. In the air Up and Space back flip,
 ## and Down front flips and dives.
+## In the balloon, push up and hold, or hold Up or Space, to rise.
 
 signal hop_pressed
 signal dive_pressed
@@ -32,6 +33,8 @@ var steer: float = 0.0
 var diving: bool = false
 var braking: bool = false
 var sprinting: bool = false
+## The burner of the balloon: the same as going faster, and Space works too.
+var lifting: bool = false
 
 var _finger: int = -1
 var _centre: Vector2
@@ -72,6 +75,7 @@ func _physics_process(delta: float) -> void:
 	diving = down or _touch_dive
 	braking = down or _touch_brake
 	sprinting = up or _touch_push
+	lifting = sprinting or Input.is_physical_key_pressed(KEY_SPACE)
 
 
 func _process(delta: float) -> void:

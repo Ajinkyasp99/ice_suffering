@@ -51,6 +51,23 @@ extends Resource
 @export var jet_push: float = 7.0
 @export var jet_steer_response: float = 0.16
 
+@export_group("Aeroplane")
+@export var plane_seconds: float = 12.0
+@export var plane_speed: float = 36.0
+## Metres above the lie of the land.
+@export var plane_height: float = 26.0
+## The parachute: how fast it flies, and how fast it comes down, also while the player pulls down.
+@export var chute_speed: float = 15.0
+@export var chute_sink: float = 3.5
+@export var chute_fast_sink: float = 9.0
+## Side speed that the player can give it, and that the wind takes.
+@export var chute_steer: float = 8.5
+@export var chute_wind: float = 3.2
+
+@export_group("Balloon")
+@export var balloon_seconds: float = 16.0
+@export var balloon_speed: float = 24.0
+
 @export_group("Flips")
 @export var flip_seconds: float = 0.72
 ## A jump shorter than this has no room for a flip.

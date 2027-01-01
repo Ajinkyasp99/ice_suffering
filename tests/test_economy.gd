@@ -194,4 +194,5 @@ func test_progress_from_start_to_finish() -> void:
 				var cost: int = profile.upgrade_cost(kind)
 				spent += cost if profile.buy_upgrade(kind) else 0
 	print("     progress:", report)
-	check(runs >= 40 and runs <= 220, "all rides after %d runs" % runs)
+	# Runs differ a lot in length, so the time says more than their number.
+	check(runs >= 30 and runs <= 220 and minutes > 100.0, "all rides after %d runs, %.0f minutes" % [runs, minutes])

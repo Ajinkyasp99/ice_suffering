@@ -23,6 +23,8 @@
 [ext_resource type="Script" path="res://player/ghost_view.gd" id="ghost"]
 [ext_resource type="Script" path="res://mountain/life_view.gd" id="life"]
 [ext_resource type="Script" path="res://track/route_view.gd" id="route"]
+[ext_resource type="Script" path="res://player/plane_view.gd" id="plane"]
+[ext_resource type="Script" path="res://player/balloon_view.gd" id="balloon"]
 [ext_resource type="Resource" path="res://data/slope_tuning.tres" id="tuning"]
 
 [sub_resource type="Environment" id="env"]
@@ -55,6 +57,14 @@ script = ExtResource("quality")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("env")
+
+[node name="Plane" type="Node3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("plane")
+run = NodePath("..")
+
+[node name="Balloon" type="Node3D" parent="." node_paths=PackedStringArray("run")]
+script = ExtResource("balloon")
+run = NodePath("..")
 
 [node name="Snow" type="MeshInstance3D" parent="." node_paths=PackedStringArray("run")]
 cast_shadow = 0

@@ -39,6 +39,8 @@ const HURRY_SECONDS: float = 1.0
 const CALM_SECONDS: float = 2.5
 ## The camera looks back during the fright, so no ramp may come up within this many metres.
 const RAMP_CLEAR: float = 100.0
+## It starts at most this many metres late for a rider who is still in the air.
+const LATEST: float = 400.0
 
 ## Metres between the wall and the rider.
 var gap: float = START_GAP
@@ -85,7 +87,12 @@ func guide(rider: SlopeRider) -> float:
 
 ## The next one starts here, or as soon after it as the place is right.
 func next_start() -> float:
-	return FIRST + _index * EVERY + SPREAD * _terrain.roll(_index, 95)
+	return start(_terrain, _index)
+
+
+## The place of the n-th one.
+static func start(terrain: SlopeTerrain, n: int) -> float:
+	return FIRST + n * EVERY + SPREAD * terrain.roll(n, 95)
 
 
 ## How fast the snow comes down the slope now, in m/s.
@@ -104,8 +111,8 @@ func step(delta: float, rider: SlopeRider) -> void:
 	_grace = maxf(0.0, _grace - delta)
 	if not is_on():
 		if rider.distance >= next_start():
-			if rider.jet_left > 0.0:
-				# In the air with a jetpack there is nothing to run from.
+			if rider.jet_left > 0.0 or ((rider.plane.is_on() or rider.balloon.is_safe()) and rider.distance > next_start() + LATEST):
+				# In the air there is nothing to run from. It waits for a plane that is almost down.
 				_index += 1
 			elif _is_good_place(rider):
 				_index += 1
@@ -115,7 +122,7 @@ func step(delta: float, rider: SlopeRider) -> void:
 				_chased = 0.0
 				started.emit()
 		return
-	if rider.jet_left > 0.0:
+	if rider.is_flying():
 		_escape()
 		return
 	if is_fright():
@@ -150,7 +157,7 @@ func _escape() -> void:
 
 ## Snow comes down a hill, to a rider who is on the ground, with no ramp in the next seconds.
 func _is_good_place(rider: SlopeRider) -> bool:
-	if not rider.grounded or _terrain.mountain(rider.distance) >= _terrain.mountain(rider.distance - 40.0):
+	if not rider.grounded or rider.balloon.is_safe() or _terrain.mountain(rider.distance) >= _terrain.mountain(rider.distance - 40.0):
 		return false
 	var cell: int = floori(rider.distance / SlopeTerrain.KICKER_CELL)
 	for i: int in [cell - 1, cell, cell + 1]:

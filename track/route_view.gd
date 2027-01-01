@@ -68,7 +68,7 @@ func _build_gorge() -> void:
 	walls.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	walls.custom_aabb = AABB(Vector3(-110, -200, -170), Vector3(220, 400, 340))
 	_groups[1].add_child(walls)
-	_add(1, _bridge(), _solid, [[0.0, 20.0, 21.0, 0.0, 1.0]])
+	_add(1, _bridge(), _solid, [[0.0, Route.BRIDGE, 21.0, 0.0, 1.0]])
 
 
 func _build_lanterns() -> void:

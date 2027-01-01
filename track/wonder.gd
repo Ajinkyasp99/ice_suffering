@@ -18,7 +18,7 @@ const SKIP_AFTER: float = 1.1
 ## The part in which the look at the sky is over and the camera goes back.
 const BACK: float = 0.86
 const GRACE: float = 0.9
-## No ramp or jetpack may come within this many metres: the way that a fast rider goes in the meantime.
+## No ramp, jetpack, aeroplane or balloon may come within this many metres: the way that a fast rider goes in the meantime.
 const RAMP_CLEAR: float = 200.0
 ## An avalanche has to be this far away, in seconds after and metres before.
 const AFTER_SNOW: float = 6.0
@@ -26,6 +26,8 @@ const BEFORE_SNOW: float = 420.0
 
 var _terrain: SlopeTerrain
 var _jets: JetLine
+var _planes: PlaneLine
+var _balloons: BalloonLine
 ## Seconds since it began, or below 0.
 var _time: float = -1.0
 var _grace: float = 0.0
@@ -34,9 +36,11 @@ var _since_snow: float = 100.0
 var _ready: bool = false
 
 
-func _init(terrain: SlopeTerrain, jets: JetLine) -> void:
+func _init(terrain: SlopeTerrain, jets: JetLine, planes: PlaneLine, balloons: BalloonLine) -> void:
 	_terrain = terrain
 	_jets = jets
+	_planes = planes
+	_balloons = balloons
 
 
 func is_on() -> bool:
@@ -90,12 +94,12 @@ func step(delta: float, rider: SlopeRider, snow: Avalanche) -> void:
 	started.emit()
 
 
-## On the ground, with no ramp, no jetpack and no gorge on the way.
+## On the ground, with no ramp, no jetpack, aeroplane or balloon and no gorge on the way.
 func _is_good_place(rider: SlopeRider) -> bool:
-	if not rider.grounded or rider.jet_left > 0.0:
+	if not rider.grounded or rider.is_taken():
 		return false
-	# This is always the next one that the rider has not passed.
-	if _jets.spot.z < rider.distance + RAMP_CLEAR:
+	# These are always the next ones that the rider has not passed.
+	if minf(minf(_jets.spot.z, _planes.spot.z), _balloons.spot.z) < rider.distance + RAMP_CLEAR:
 		return false
 	# Rock walls would hide the sky.
 	if Route.wall(rider.distance) > 0.0 or Route.wall(rider.distance + 90.0) > 0.0 or Route.wall(rider.distance + RAMP_CLEAR) > 0.0:

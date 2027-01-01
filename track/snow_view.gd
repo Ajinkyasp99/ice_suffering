@@ -40,7 +40,9 @@ func _physics_process(_delta: float) -> void:
 	var rider: SlopeRider = run.rider
 	var turn: float = absf(rider.side_velocity) / run.tuning.side_speed
 	var ice: float = run.terrain.ice(rider.x, rider.distance)
-	var now: Vector4 = Vector4(rider.x, clampf(1.0 - (rider.y - run.terrain.height(rider.x, rider.distance)) / 0.5, 0.0, 1.0), 0.95 + 0.7 * turn, ice)
+	# The skis of the plane are further apart.
+	var wide: float = 1.5 if rider.plane.phase == PlaneRide.Phase.ROLL else 0.95 + 0.7 * turn
+	var now: Vector4 = Vector4(rider.x, clampf(1.0 - (rider.y - run.terrain.height(rider.x, rider.distance)) / 0.5, 0.0, 1.0), wide, ice)
 	if _trail.add(rider.distance, now):
 		_trail_texture.update(_trail.image)
 
@@ -60,7 +62,12 @@ func _process(_delta: float) -> void:
 	var ground: float = run.terrain.height(run.view_x, run.view_distance)
 	_material.set_shader_parameter("fallen", run.fallen)
 	_material.set_shader_parameter("fallen_spots", run.fallen_spots)
-	_material.set_shader_parameter("rider", Vector4(run.view_x, run.view_y, ground, float(run.rider.grounded)))
+	var plane: PlaneRide = run.rider.plane
+	# In the plane and in the basket the rider has no shadow of their own, and in the leap a soft one.
+	var lift: float = 900.0 if plane.is_seated() or run.rider.balloon.in_basket() else 2.0 if plane.phase == PlaneRide.Phase.BOARD else 0.0
+	_material.set_shader_parameter("rider", Vector4(run.view_x, run.view_y + lift, ground, float(run.rider.grounded)))
+	_material.set_shader_parameter("shade", run.shade)
+	_material.set_shader_parameter("shape", run.shape)
 
 
 func _grid() -> ArrayMesh:

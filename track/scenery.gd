@@ -131,7 +131,7 @@ func _meet(kind: Kind, slot: int) -> void:
 	var rider: SlopeRider = run.rider
 	var spot: Vector4 = kind.place[slot]
 	if kind == _pads:
-		if absf(rider.x - spot.x) < spot.w and rider.y < spot.y + 3.0:
+		if absf(rider.x - spot.x) < spot.w and rider.y < spot.y + 3.0 and not rider.is_flying():
 			rider.boost()
 			run.boosted.emit()
 		return
@@ -200,6 +200,16 @@ static func _painted(shader: Shader, map: String, picture: Texture2D) -> ShaderM
 ## The distance of the n-th arch. Its feet stand on the mountains to both sides.
 static func arch_at(terrain: SlopeTerrain, n: int) -> float:
 	return ObstacleLayout.FIRST + (n + 0.7 * terrain.roll(n, ARCH_SALT)) * ARCH_SPACING
+
+
+## Metres from here to the nearest arch. Below 0 when it is behind.
+static func near_arch(terrain: SlopeTerrain, distance: float) -> float:
+	var best: float = INF
+	var n: int = maxi(1, floori((distance - ObstacleLayout.FIRST) / ARCH_SPACING))
+	for i: int in range(n - 1, n + 2):
+		var ahead: float = arch_at(terrain, i) - distance
+		best = ahead if absf(ahead) < absf(best) else best
+	return best
 
 
 ## The large rocks on the mountains.
@@ -299,6 +309,13 @@ func _place(kind: Kind, slot: int) -> void:
 		var middle: float = terrain.path_x(spot.z)
 		spot.x = middle + signf(spot.x - middle) * (LifeLine.OUTER + 3.0 + 14.0 * terrain.roll(n, layout.salt + 6))
 		spot.y = terrain.height(spot.x, spot.z)
+	if layout.stands_on_slope(terrain, n) and (run.planes.blocks(spot.x, spot.z) or run.balloons.blocks(spot.x, spot.z)):
+		# Left out: here an aeroplane spreads its wings, or a rider looks up at the ladder of the balloon.
+		spot.w = 0.0
+		kind.sizes[slot] = 0.0001
+		kind.place[slot] = spot
+		_write(kind, slot)
+		return
 	kind.sizes[slot] = layout.size(terrain, n) if kind != _woods else lerpf(0.8, 1.7, terrain.roll(n, 103)) + (0.45 if Route.kind_at(spot.z) == Route.FOREST else 0.0)
 	kind.place[slot] = spot
 	_write(kind, slot)
