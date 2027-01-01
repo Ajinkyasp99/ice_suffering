@@ -14,8 +14,10 @@ enum Phase { NONE, BOARD, ROLL, FLY, JUMP, CHUTE, LAND }
 ## Seconds from the snow into the seat. The plane begins to move meanwhile, and is as fast as the rider at the end.
 const BOARD_SECONDS: float = 1.25
 const ROLL_SECONDS: float = 2.7
-const ROLL_SPEED: float = 34.0
-const ROLL_PUSH: float = 5.2
+const ROLL_SPEED: float = 46.0
+const ROLL_PUSH: float = 8.0
+## And in the air, until it is at its full speed.
+const FLY_PUSH: float = 9.0
 ## Weight on the ground run. Less than elsewhere, because the wings carry, so the plane skips over the short hills.
 const ROLL_GRAVITY: float = 9.0
 ## A ramp throws the plane up no faster than this, in m/s.
@@ -31,35 +33,63 @@ const GOODBYE_SECONDS: float = 1.8
 ## The player may jump out by hand after this many seconds.
 const JUMP_AFTER: float = 3.5
 const JUMP_UP: float = 7.5
-const JUMP_SPEED: float = 30.0
+const JUMP_SPEED: float = 42.0
+## The air slows the falling rider down by this much each second.
+const JUMP_DRAG: float = 11.0
 ## The ride hangs this far above the skis of the plane.
 const JUMP_FROM: float = 1.2
-const FALL_SECONDS: float = 1.9
+const FALL_SECONDS: float = 2.3
 const FALL_GRAVITY: float = 9.8
 const LAND_SECONDS: float = 1.5
 ## This close to the middle of the way, the landing counts as good and gives speed. Beside it the snow is deep.
 const GOOD_WITHIN: float = 5.8
 const GOOD_SPEED: float = 32.0
 const DEEP_SPEED: float = 9.0
+const DEEP_DRAG: float = 20.0
+## The flare before the landing begins this far above the snow, and then the rider still sinks this fast.
+const FLARE: float = 6.0
+const FLARE_SINK: float = 4.5
 ## Nothing on the slope is higher than this above the lie of the land.
 const CLEAR: float = 14.0
-## The plane flies lower than usual under an arch of ice, and higher over the rope bridge, which begins this far away.
-## Metres above the snow below the arch.
+## The plane flies over the arches of ice, and a little higher over the rope bridge, which begins this far away. Only an
+## arch that comes before the plane is up, within CLIMB_ALL metres, has it below. Metres above the snow at the arch.
 const UNDER_ARCH: float = 20.3
-const OVER_BRIDGE: float = 9.0
+const OVER_ARCH: float = 46.0
+const CLIMB_ALL: float = 300.0
+const OVER_BRIDGE: float = 5.0
+## How fast it climbs and sinks, and how quickly it goes to the wanted height.
+const CLIMB: float = 14.0
+const SINK: float = -9.0
+const ANSWER: float = 0.7
 ## Strings of lamps and pennants hang lower than the usual height. A plane that would climb through them stays below.
-const UNDER_STRINGS: float = 5.0
+const UNDER_STRINGS: float = 4.0
 ## Low over the snow the plane looks this far ahead for hills and ramps, and keeps its skis this high above them.
-const LOOK_AHEAD: float = 40.0
+const LOOK_AHEAD: float = 45.0
 const SKIS_CLEAR: float = 1.4
+## Under strings of lamps it looks less far, or it would rise into them before a hill.
+const LOOK_UNDER: float = 27.0
 const CLIMB_WAY: float = 175.0
-const EVADE_FROM: float = 190.0
-const EVADE_FULL: float = 45.0
-## Metres after the jump where the rider would fall through strings of lamps and pennants.
-const FALL_FROM: float = 45.0
-const FALL_UNTIL: float = 140.0
+const EVADE_FROM: float = 330.0
+const EVADE_FULL: float = 90.0
+## Metres after the jump where the rider would fall through strings of lamps and pennants, and from where on the rope
+## bridge and the top of an arch would be in the way.
+const FALL_FROM: float = 135.0
+const FALL_UNTIL: float = 345.0
+const UNDER_BRIDGE: float = 90.0
+const UNDER_TOP: float = 50.0
+## And about here the feet touch the snow.
+const LAND_FROM: float = 255.0
+const LAND_UNTIL: float = 420.0
+## Without a place for that, at least no ramp before here.
+const LAND_BEFORE: float = 340.0
+## The jump may come this many metres later or earlier than usual.
+const LATER: float = 200.0
+const EARLIER: float = 80.0
+const SHIFT_STEP: float = 10.0
 ## The forecast of the landing works in steps of this many seconds.
-const FORECAST_STEP: float = 0.2
+const FORECAST_STEP: float = 0.12
+## And close to the snow, where the hills count, in finer ones.
+const FORECAST_FINE: float = 0.05
 
 var phase: Phase = Phase.NONE
 ## Seconds in this phase.
@@ -90,8 +120,9 @@ var _may_spin: bool = true
 var _wants_out: bool = false
 ## Seconds of this flight. A little more or less than usual, so that no lamps hang where the rider comes down.
 var fly_seconds: float = 0.0
-## The plane stays low until here.
+## The plane stays low until here, and below arches until there.
 var _low_until: float = 0.0
+var _under_until: float = 0.0
 var _scout: SlopeRider
 
 
@@ -185,7 +216,7 @@ func step_landing(delta: float, rider: SlopeRider) -> void:
 	_delta = delta
 	time += delta
 	var fast: float = minf(maxf(GOOD_SPEED, rider.cruise()), rider.top_speed())
-	rider.forward_speed = move_toward(rider.forward_speed, fast if is_good_landing else DEEP_SPEED, (17.0 if is_good_landing else 14.0) * delta)
+	rider.forward_speed = move_toward(rider.forward_speed, fast if is_good_landing else DEEP_SPEED, (17.0 if is_good_landing else DEEP_DRAG) * delta)
 	if time >= LAND_SECONDS:
 		_go(Phase.NONE)
 
@@ -199,11 +230,11 @@ func forecast(rider: SlopeRider) -> Vector3:
 		_scout.set(value, rider.get(value))
 	for value: StringName in [&"phase", &"time", &"over", &"rise", &"wind"]:
 		ahead.set(value, get(value))
-	for i: int in 90:
+	for i: int in 140:
 		var from: Vector3 = Vector3(_scout.x, _scout.y, _scout.distance)
-		var above: float = from.y - _terrain.height(from.x, from.z) if ahead.over < CLEAR else CLEAR
+		var above: float = from.y - _terrain.height(from.x, from.z) if ahead.over < CLEAR + FLARE else CLEAR
 		# The speeds change quickly at first.
-		var long: float = FORECAST_STEP if ahead.phase == Phase.CHUTE and ahead.time > 1.2 else FORECAST_STEP * 0.4
+		var long: float = FORECAST_FINE if above < FLARE + 2.0 and ahead.over < CLEAR + FLARE else FORECAST_STEP if ahead.phase == Phase.CHUTE and ahead.time > 1.2 else FORECAST_STEP * 0.7
 		ahead.step(long, _scout)
 		if ahead.phase == Phase.LAND:
 			# It touched down somewhere in this step.
@@ -229,7 +260,7 @@ func sky_line(rider: SlopeRider, count: int) -> PackedVector2Array:
 	at = 0.0
 	var next: float = 0.0
 	while found.size() < count and at < fly_seconds:
-		speed = move_toward(speed, _tuning.plane_speed, 0.15)
+		speed = move_toward(speed, _tuning.plane_speed, FLY_PUSH * 0.1)
 		along += speed * 0.1
 		at += 0.1
 		lift = lerpf(lift, _wanted_rise(height, at, along), 1.0 - exp(-0.26))
@@ -240,21 +271,46 @@ func sky_line(rider: SlopeRider, count: int) -> PackedVector2Array:
 	return found
 
 
-## Metres to jump later (or earlier, below 0) than here, so that no strings of lamps hang on the way down.
-static func jump_shift(distance: float) -> float:
-	for kind: int in [0, 3]:
-		var n: int = maxi(0, roundi((distance + 90.0 - Route.middle(kind, 0)) / Route.PERIOD))
-		var from: float = Route.middle(kind, n) - Route.STRINGS - FALL_UNTIL
-		var until: float = Route.middle(kind, n) + Route.STRINGS - FALL_FROM
-		if distance > from and distance < until:
-			return from - distance if distance - from < until - distance else until - distance
-	return 0.0
+## Metres to jump later (or earlier, below 0) than here, so that nothing hangs across the way down, and best so that no
+## ramp is where the feet touch the snow. INF without a place.
+static func jump_shift(terrain: SlopeTerrain, distance: float) -> float:
+	var free: float = INF
+	var fair: float = INF
+	for i: int in roundi(2.0 * LATER / SHIFT_STEP):
+		# 0, one step later, one earlier and so on, and no flight is much shorter than usual.
+		var shift: float = ceilf(i * 0.5) * (SHIFT_STEP if i % 2 == 1 else -SHIFT_STEP)
+		var jump: float = distance + shift
+		if shift < -EARLIER or not is_free_fall(terrain, jump):
+			continue
+		if not BalloonRide.has_ramp(terrain, jump + LAND_FROM, jump + LAND_UNTIL):
+			return shift
+		if fair == INF and not BalloonRide.has_ramp(terrain, jump + LAND_FROM, jump + LAND_BEFORE):
+			fair = shift
+		if free == INF:
+			free = shift
+	return fair if fair < INF else free
+
+
+## True when a rider who jumps here meets no strings, no rope bridge and no arch.
+static func is_free_fall(terrain: SlopeTerrain, distance: float) -> bool:
+	if Route.strings_until(distance + FALL_FROM, FALL_UNTIL - FALL_FROM) > 0.0:
+		return false
+	var middle: float = distance + (UNDER_BRIDGE + FALL_UNTIL) * 0.5
+	if absf(Route.near_bridge(middle)) < (FALL_UNTIL - UNDER_BRIDGE) * 0.5 + 8.0:
+		return false
+	middle = distance + (UNDER_TOP + FALL_UNTIL) * 0.5
+	return absf(Scenery.near_arch(terrain, middle)) > (FALL_UNTIL - UNDER_TOP) * 0.5 + 8.0
 
 
 ## The flight begins at this distance.
 func _plan(from: float) -> void:
 	_low_until = Route.strings_until(from, CLIMB_WAY)
-	fly_seconds = _tuning.plane_seconds + jump_shift(from + _tuning.plane_seconds * _tuning.plane_speed) / _tuning.plane_speed
+	_under_until = maxf(from, _low_until) + CLIMB_ALL
+	var fast: float = _tuning.plane_speed
+	# It loses a little way while it gets faster.
+	var lost: float = (fast - ROLL_SPEED) * (fast - ROLL_SPEED) * 0.5 / FLY_PUSH
+	var shift: float = jump_shift(_terrain, from + _tuning.plane_seconds * fast - lost)
+	fly_seconds = _tuning.plane_seconds + (shift if shift < INF else 0.0) / fast
 
 
 func _go(next: Phase) -> void:
@@ -302,23 +358,29 @@ static func _near(ahead: float) -> float:
 func _wanted_rise(height: float, at: float, distance: float) -> float:
 	var lift: float = -INF
 	if height < CLEAR:
+		var look: float = LOOK_UNDER if distance < _low_until else LOOK_AHEAD
 		for i: int in 6:
-			var ahead: float = distance + LOOK_AHEAD * i / 5.0
+			var ahead: float = distance + look * i / 5.0
 			var hill: float = _terrain.height(_terrain.path_x(ahead), ahead) - _terrain.lie(ahead) + SKIS_CLEAR
 			lift = maxf(lift, (hill - height) * 2.2)
-		lift = minf(lift, 9.0)
+		lift = minf(lift, 15.0 if distance >= _low_until else 6.0)
 	if distance < _low_until:
-		return maxf(lift, clampf((UNDER_STRINGS - height) * 0.9, -5.5, 5.0) * smoothstep(0.0, 1.2, at))
+		return maxf(lift, clampf((UNDER_STRINGS - height) * 0.9, SINK, 5.0) * smoothstep(0.0, 1.2, at))
 	var goal: float = _tuning.plane_height + OVER_BRIDGE * _near(Route.near_bridge(distance))
 	var to_arch: float = Scenery.near_arch(_terrain, distance)
 	if absf(to_arch) < EVADE_FROM:
 		var arch: float = distance + to_arch
-		goal = lerpf(goal, _terrain.height(_terrain.path_x(arch), arch) - _terrain.lie(arch) + UNDER_ARCH, _near(to_arch))
-	return maxf(lift, clampf((goal - height) * 0.55, -5.5, 7.5) * smoothstep(0.0, 1.2, at))
+		var ice: float = _terrain.height(_terrain.path_x(arch), arch) - _terrain.lie(arch)
+		if arch > _under_until:
+			goal = lerpf(goal, maxf(goal, ice + OVER_ARCH), _near(to_arch))
+		elif to_arch > -12.0:
+			# Not up first and then down again.
+			goal = minf(goal, ice + UNDER_ARCH)
+	return maxf(lift, clampf((goal - height) * ANSWER, SINK, CLIMB) * smoothstep(0.0, 0.8, at))
 
 
 func _fly(delta: float, rider: SlopeRider) -> void:
-	rider.forward_speed = move_toward(rider.forward_speed, _tuning.plane_speed, 1.5 * delta)
+	rider.forward_speed = move_toward(rider.forward_speed, _tuning.plane_speed, FLY_PUSH * delta)
 	_steer(delta, rider, 14.0, 0.32, 15.0, 1.0)
 	rise = lerpf(rise, _wanted_rise(over, time, rider.distance), 1.0 - exp(-2.6 * delta))
 	_follow_land(delta, rider)
@@ -328,6 +390,9 @@ func _fly(delta: float, rider: SlopeRider) -> void:
 		# Still on the ground: it follows the hill, as in the run.
 		rider.y = ground
 		rise = maxf(rise, _surface_climb(rider) - _terrain.lie_slope(rider.distance) * rider.forward_speed)
+	elif rider.distance < _low_until and rise > ROLL_LEAP:
+		# The pilot holds it down after a ramp, or it would fly into the strings.
+		rise = move_toward(rise, ROLL_LEAP, 60.0 * delta)
 	_step_spin(delta, rider)
 	if time >= fly_seconds or (_wants_out and spin <= 0.0):
 		over += JUMP_FROM
@@ -357,7 +422,7 @@ func _step_spin(delta: float, rider: SlopeRider) -> void:
 		hard = minf(HARD_SECONDS, hard + delta)
 	else:
 		hard = maxf(0.0, hard - 2.5 * delta)
-	if hard >= HARD_SECONDS and time > SPIN_AFTER and time < fly_seconds - GOODBYE_SECONDS - SPIN_SECONDS and rider.distance > _low_until and absf(Scenery.near_arch(_terrain, rider.distance + 27.0)) > 45.0:
+	if hard >= HARD_SECONDS and time > SPIN_AFTER and time < fly_seconds - GOODBYE_SECONDS - SPIN_SECONDS and rider.distance > _low_until and (rider.distance > _under_until or absf(Scenery.near_arch(_terrain, rider.distance + 27.0)) > 45.0):
 		spin = delta
 		spins += 1
 		_may_spin = false
@@ -365,8 +430,8 @@ func _step_spin(delta: float, rider: SlopeRider) -> void:
 
 
 func _fall(delta: float, rider: SlopeRider) -> void:
-	rider.forward_speed = move_toward(rider.forward_speed, minf(JUMP_SPEED, rider.forward_speed), 4.0 * delta)
-	_steer(delta, rider, 5.0, 0.5, 14.0, 0.0)
+	rider.forward_speed = move_toward(rider.forward_speed, minf(JUMP_SPEED, rider.forward_speed), JUMP_DRAG * delta)
+	_steer(delta, rider, 5.0, 0.5, 12.0, 0.6)
 	rise -= FALL_GRAVITY * delta
 	_follow_land(delta, rider)
 	if not _touches(rider) and time >= FALL_SECONDS:
@@ -378,8 +443,11 @@ func _glide(delta: float, rider: SlopeRider) -> void:
 	var sink: float = _tuning.chute_fast_sink if rider.diving else _tuning.chute_sink
 	# Even where the land rises, a parachute goes down.
 	sink = maxf(sink, _terrain.lie_slope(rider.distance) * rider.forward_speed + 1.0)
-	rise = lerpf(rise, -sink, 1.0 - exp(-3.0 * delta))
-	_steer(delta, rider, _tuning.chute_steer, 0.45, 13.0, 0.0)
+	# Close to the snow the rider pulls both handles and comes down along the hill, not against it.
+	var flare: float = smoothstep(FLARE, 1.0, rider.y - _terrain.height(rider.x, rider.distance)) if over < CLEAR + FLARE else 0.0
+	var along_hill: float = (_terrain.slope_forward(rider.x, rider.distance + 4.0) - _terrain.lie_slope(rider.distance)) * rider.forward_speed - FLARE_SINK
+	rise = lerpf(rise, lerpf(-sink, along_hill, flare), 1.0 - exp(-lerpf(3.0, 9.0, flare) * delta))
+	_steer(delta, rider, _tuning.chute_steer, 0.45, minf(12.0, Route.width(rider.distance) - 4.5), 0.5)
 	rider.x += wind * _tuning.chute_wind * smoothstep(0.4, 1.8, time) * delta
 	_follow_land(delta, rider)
 	_touches(rider)

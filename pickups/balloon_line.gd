@@ -18,19 +18,26 @@ const TIED_HIGH: float = 3.8
 ## The balloon is low between these, in metres after the small one, so nothing may hang over the path there.
 const LOW_FROM: float = 125.0
 const LOW_UNTIL: float = 300.0
-## No other flight begins before this.
+## No plane stands before this. A jetpack may wait a little earlier, when the ladder has been caught.
 const BUSY: float = 450.0
+const CAUGHT: float = 350.0
 ## Metres a second, for a fast rider below the ladder.
-const FAST: float = 30.0
+const FAST: float = 36.0
 ## The rider is about here when the ladder can be caught.
 const CATCH_FROM: float = 130.0
 const CATCH_UNTIL: float = 215.0
 ## The flight begins about here, and is that long. Its end needs a free place.
-const FLIES_FROM: Array[float] = [265.0, 320.0]
-const USUAL: float = 384.0
-const SPEED: float = 24.0
+const FLIES_FROM: Array[float] = [265.0, 290.0, 315.0, 345.0]
+const USUAL: float = 588.0
+const SPEED: float = 42.0
 ## All of it, with the way down.
-const WHOLE: float = 1150.0
+const WHOLE: float = 1320.0
+## And when the flight ends as late as possible.
+const LATEST: float = 1650.0
+## From one small balloon to the next, at least.
+const APART: float = 2300.0
+## An avalanche may come down this far after the small balloon, which is when the rider is almost back on the snow.
+const SNOW_FROM: float = 1150.0
 ## Trees and stones on the slope keep this far from the middle until the ladder is caught.
 const HALF_WIDTH: float = 9.5
 
@@ -44,6 +51,11 @@ var _last: float = -1.0e6
 ## The planes of the slope, as far as they have been asked for.
 var _planes: PackedFloat32Array = []
 var _plane_line: PlaneLine
+## A plane may wait this far before the balloon.
+var _after_plane: float = PlaneLine.WHOLE
+## Answers of this search: for a place, and for the end of a flight and the plane near it.
+var _grounds: Dictionary[float, bool] = {}
+var _ends: Dictionary[Vector2, bool] = {}
 
 
 func _init(terrain: SlopeTerrain) -> void:
@@ -77,16 +89,21 @@ func blocks(x: float, distance: float) -> bool:
 func _next() -> void:
 	if spot != Vector3.ZERO:
 		_last = spot.z
-	for i: int in 4:
+	_grounds.clear()
+	_ends.clear()
+	for i: int in 8:
 		_index += 1
-		if _find(maxf(FIRST + _index * EVERY, _last + 2.0 * WHOLE), FIRST + (_index + 1) * EVERY):
+		if _find(maxf(FIRST + _index * EVERY, _last + APART), FIRST + (_index + 1) * EVERY):
 			return
 	spot = Vector3(0.0, 0.0, 1.0e9)
 
 
-## The first good place, at best without a ramp where the ladder is caught.
+## The first good place, at best without a ramp where the ladder is caught, and best after the flight of a plane that waits
+## before it. Without another place, a rider who took that plane floats over the balloon.
 func _find(from: float, until: float) -> bool:
-	for ramps: bool in [true, false]:
+	for kind: int in 3:
+		var ramps: bool = kind == 0
+		_after_plane = PlaneLine.WHOLE if kind < 2 else PlaneLine.JUMP + 30.0
 		var at: float = from
 		while at < until:
 			if not (ramps and BalloonRide.has_ramp(_terrain, at + CATCH_FROM, at + CATCH_UNTIL)) and is_good_place(at):
@@ -97,36 +114,54 @@ func _find(from: float, until: float) -> bool:
 	return false
 
 
-## Cheap questions first, because this is asked for many places.
 func is_good_place(at: float) -> bool:
+	while _planes.is_empty() or _planes[-1] < at + LATEST:
+		_planes.append(_plane_line.take().z)
+	# A flight before this one must be over, and no other may begin before the ladder is caught.
+	for plane: float in _planes:
+		if plane > at - _after_plane and plane < at + BUSY:
+			return false
+	if not _is_good_ground(at):
+		return false
+	# A plane further on may stay, if the flight can end away from it.
+	for plane: float in _planes:
+		if plane >= at + BUSY and plane < at + LATEST and not _can_end(at, plane):
+			return false
+	return true
+
+
+## All that has nothing to do with planes. The answers are kept, because the same places are asked for up to three times.
+func _is_good_ground(at: float) -> bool:
+	if not _grounds.has(at):
+		_grounds[at] = _look_at_ground(at)
+	return _grounds[at]
+
+
+## Cheap questions first, because this is asked for many places.
+func _look_at_ground(at: float) -> bool:
 	if BalloonRide.has_ramp(_terrain, at - 25.0, at + 30.0):
 		return false
+	for i: int in range(maxi(0, floori((at - JetLine.FIRST) / JetLine.EVERY) - 1), floori((at + WHOLE) / JetLine.EVERY) + 1):
+		var jet: float = JetLine.along(_terrain, i)
+		if jet > at - PlaneLine.JET_WAY and jet < at + CAUGHT:
+			return false
+	for i: int in range(maxi(0, floori((at - Avalanche.FIRST) / Avalanche.EVERY) - 1), floori((at + WHOLE) / Avalanche.EVERY) + 1):
+		var snow: float = Avalanche.start(_terrain, i)
+		if snow > at - 1000.0 and snow < at + SNOW_FROM:
+			return false
 	var ground: float = _terrain.height(_terrain.path_x(at), at)
 	for back: float in [15.0, 30.0, 60.0]:
 		if _terrain.height(_terrain.path_x(at - back), at - back) - ground > STEEPEST * maxf(back / 30.0, 0.7):
 			return false
-	if not BalloonRide.is_free_way(_terrain, at + LOW_FROM, at + LOW_UNTIL, BalloonRide.LOW, 0.0, FAST):
-		return false
+	return BalloonRide.is_free_way(_terrain, at + LOW_FROM, at + LOW_UNTIL, BalloonRide.LOW, 0.0, FAST) and _can_end(at, INF)
+
+
+## However early or late the flight begins, there is a place for its end. Neighbours share these places, so they are kept.
+func _can_end(at: float, plane: float) -> bool:
 	for start: float in FLIES_FROM:
-		if BalloonRide.shift_for(_terrain, at + start + USUAL, SPEED, false) == INF:
+		var end: Vector2 = Vector2(at + start + USUAL, plane)
+		if not _ends.has(end):
+			_ends[end] = BalloonRide.shift_for(_terrain, end.x, SPEED, false, plane) < INF
+		if not _ends[end]:
 			return false
-	# A flight before this one must be over, and no other may begin before the ladder is caught.
-	for i: int in range(maxi(0, floori((at - JetLine.FIRST) / JetLine.EVERY) - 1), floori((at + WHOLE) / JetLine.EVERY) + 1):
-		var jet: float = JetLine.along(_terrain, i)
-		if jet > at - PlaneLine.JET_WAY and jet < at + BUSY:
-			return false
-	for i: int in range(maxi(0, floori((at - Avalanche.FIRST) / Avalanche.EVERY) - 1), floori((at + WHOLE) / Avalanche.EVERY) + 1):
-		var snow: float = Avalanche.start(_terrain, i)
-		if snow > at - 1000.0 and snow < at + WHOLE:
-			return false
-	while _planes.is_empty() or _planes[-1] < at + WHOLE:
-		_planes.append(_plane_line.take().z)
-	for plane: float in _planes:
-		if plane > at - PlaneLine.WHOLE and plane < at + BUSY:
-			return false
-		# One further on may stay, if the flight can end away from it.
-		if plane >= at + BUSY and plane < at + WHOLE:
-			for start: float in FLIES_FROM:
-				if BalloonRide.shift_for(_terrain, at + start + USUAL, SPEED, false, plane) == INF:
-					return false
 	return true

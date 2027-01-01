@@ -56,7 +56,7 @@ static func play(profile: Profile, seed_value: int, skill: float, attempt: int =
 		if ticks % 5 == 0:
 			goal = _choose(rider, terrain, coins, near, lerpf(0.55, 1.7, skill)) + wobble
 		rider.steer = avalanche.guide(rider) if avalanche.is_fright() else clampf((goal - rider.x) / 5.0, -1.0, 1.0)
-		rider.rising = rider.balloon.is_on() and coins.sky_above(rider, 26.0) > 0.0
+		rider.rising = rider.balloon.is_on() and coins.sky_above(rider, rider.forward_speed * 1.1) > 0.0
 		rider.step(1.0 / 60.0)
 		if balloons.step(rider):
 			rider.call_balloon()
@@ -107,7 +107,11 @@ static func balloon_goal(rider: SlopeRider, terrain: SlopeTerrain, coins: CoinLi
 	if ride.phase >= BalloonRide.Phase.DOWN and ride.is_on():
 		var landing: Vector3 = ride.forecast(rider)
 		return rider.x + terrain.path_x(landing.y) - landing.x
-	return coins.sky_x(rider.distance + 14.0) if ride.is_on() else terrain.path_x(rider.distance + 12.0)
+	if not ride.is_on():
+		return terrain.path_x(rider.distance + 12.0)
+	# The balloon follows the bends by itself, so only the place beside the path counts.
+	var next: Vector3 = coins.next_in_sky(rider.distance + rider.forward_speed * 0.8)
+	return terrain.path_x(rider.distance) + next.x - terrain.path_x(next.z)
 
 
 ## The best line for the next moments: near the ice and clear of what stands ahead.
@@ -118,7 +122,7 @@ static func _choose(rider: SlopeRider, terrain: SlopeTerrain, coins: CoinLine, n
 	if rider.balloon.phase == BalloonRide.Phase.REACH or rider.balloon.is_on():
 		return balloon_goal(rider, terrain, coins)
 	if rider.is_flying():
-		return coins.sky_x(rider.distance + 14.0)
+		return coins.sky_x(rider.distance + rider.forward_speed * 0.45)
 	var path: float = terrain.path_x(rider.distance + rider.forward_speed * 0.45)
 	var best: float = path
 	var least: float = INF

@@ -80,8 +80,10 @@ func _ride(ride: StringName, character: StringName, early: bool) -> void:
 	rider.landed.connect(func(_impact: float, _seconds: float) -> void: kicked[0] = 12)
 	var after: float = 0.0
 	for i: int in 60 * 60:
+		# This player does not look for trees and stones, so after the landing a shield takes care of them.
+		run.powers.shield = true
 		input.steer = clampf((SlopeBot.balloon_goal(rider, run.terrain, run.coins) - rider.x) / 5.0, -1.0, 1.0)
-		input.lifting = balloon.is_on() and run.coins.sky_above(rider, 26.0) > 0.0
+		input.lifting = balloon.is_on() and run.coins.sky_above(rider, rider.forward_speed * 1.1) > 0.0
 		if early and balloon.may_let_go():
 			input.hop_pressed.emit()
 		await process_frame

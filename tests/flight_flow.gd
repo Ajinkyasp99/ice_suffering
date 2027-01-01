@@ -75,6 +75,8 @@ func _fly(ride: StringName, character: StringName, turns_over: bool) -> void:
 		if plane.is_falling():
 			var end: Vector3 = plane.forecast(rider)
 			goal = rider.x + 2.0 * (run.terrain.path_x(end.y) - end.x)
+		# This player does not look for trees and stones, so after the landing a shield takes care of them.
+		run.powers.shield = true
 		input.steer = clampf((goal - rider.x) / 5.0, -1.0, 1.0)
 		if turns_over and plane.phase == Phase.FLY and plane.time > 2.4 and plane.spins == 0:
 			input.steer = 1.0
@@ -84,7 +86,9 @@ func _fly(ride: StringName, character: StringName, turns_over: bool) -> void:
 		var note: String = "%s %.2f s" % [Phase.find_key(plane.phase), plane.time]
 		var middle: Vector3 = view.transform * Vector3(0.0, 1.0, 0.0)
 		if i > 1:
-			_most(worst, where, "rider", (middle - before - step).length(), note)
+			# Afterwards the ride goes over ramps again, which throw the rider up on purpose.
+			if after == 0.0:
+				_most(worst, where, "rider", (middle - before - step).length(), note)
 			if kicked[0] <= 0 and (camera.get("_plane_part") as SoftValue).value > 0.02:
 				_most(worst, where, "camera", (camera.position - camera_before.origin - camera_step).length(), note)
 		kicked[0] -= 1

@@ -17,13 +17,13 @@ const RAMP_BEFORE: float = 45.0
 const RAMP_AFTER: float = 55.0
 const STEEPEST: float = 0.30
 const RUN_UP: float = 130.0
-## Between these the rider falls and hangs under the parachute, so nothing may cross the sky.
-const FALL_FROM: float = 500.0
-const FALL_UNTIL: float = 760.0
-## About here the rider jumps out.
-const JUMP: float = 543.0
+## About here the plane takes off, and here the rider jumps out.
+const TAKE_OFF: float = 135.0
+## A plane that is held down for longer than this is no fun.
+const LOWEST: float = 260.0
+const JUMP: float = 802.0
 ## All of it, with the way down.
-const WHOLE: float = 850.0
+const WHOLE: float = 1160.0
 ## A flight with the jetpack can take this long.
 const JET_WAY: float = 380.0
 ## Trees and stones on the slope keep this far from the middle, where the wings pass.
@@ -71,14 +71,22 @@ func _next() -> void:
 	for i: int in 4:
 		_index += 1
 		var from: float = FIRST + _index * EVERY
-		for kind: bool in [true, false]:
-			var at: float = from
-			while at < from + SEARCH:
-				if is_good_place(at) and not (kind and _meets_avalanche(at)):
-					var across: float = _terrain.path_x(at)
-					spot = Vector3(across, _terrain.height(across, at), at)
-					return
-				at += STEP
+		var best: float = -1.0
+		var least: float = INF
+		var at: float = from
+		while at < from + SEARCH and least > 0.0:
+			if is_good_place(at):
+				# At best the plane can climb at once, no ramp is where the rider comes down, and there is no avalanche.
+				var down: float = at + JUMP + PlaneRide.jump_shift(_terrain, at + JUMP)
+				var bad: float = _low_way(at) + 150.0 * float(BalloonRide.has_ramp(_terrain, down + PlaneRide.LAND_FROM, down + PlaneRide.LAND_BEFORE)) + 50.0 * float(_meets_avalanche(at))
+				if bad < least:
+					least = bad
+					best = at
+			at += STEP
+		if best > 0.0:
+			var across: float = _terrain.path_x(best)
+			spot = Vector3(across, _terrain.height(across, best), best)
+			return
 	spot = Vector3(0.0, 0.0, 1.0e9)
 
 
@@ -90,16 +98,6 @@ func is_good_place(at: float) -> bool:
 			return false
 	for ahead: float in [0.0, 60.0, 140.0, 220.0, 270.0]:
 		if Route.wall(at + ahead) > 0.3:
-			return false
-	var fall: float = at + (FALL_FROM + FALL_UNTIL) * 0.5 + PlaneRide.jump_shift(at + JUMP)
-	if absf(Scenery.near_arch(_terrain, fall)) < (FALL_UNTIL - FALL_FROM) * 0.5:
-		return false
-	if absf(Route.near_bridge(fall)) < (FALL_UNTIL - FALL_FROM) * 0.5:
-		return false
-	# Under an arch the plane flies lower, so no strings may hang near one.
-	for along: float in [at + 220.0, at + 520.0]:
-		var arch: float = along + Scenery.near_arch(_terrain, along)
-		if _is_between(arch, at + 150.0, at + 600.0) and Route.strings_until(arch - 48.0, 96.0) > 0.0:
 			return false
 	for i: int in range(maxi(0, floori((at - JetLine.FIRST) / JetLine.EVERY) - 1), floori((at + WHOLE) / JetLine.EVERY) + 1):
 		if _is_between(JetLine.along(_terrain, i), at - JET_WAY, at + WHOLE):
@@ -113,7 +111,10 @@ func is_good_place(at: float) -> bool:
 		return false
 	if absf(_terrain.path_x(at + RUN_UP) - 2.0 * _terrain.path_x(at + RUN_UP * 0.5) + _terrain.path_x(at)) > 12.0:
 		return false
-	return _is_seen(at)
+	if not _is_seen(at) or _low_way(at) > LOWEST or not Wonder.has_room(_terrain, at):
+		return false
+	# The rider falls and hangs under the parachute, so nothing may cross the sky.
+	return PlaneRide.jump_shift(_terrain, at + JUMP) < INF
 
 
 ## No hill hides the wings and the propeller from a rider who is 80 m away. The camera is about 7 m above the snow.
@@ -125,6 +126,15 @@ func _is_seen(at: float) -> bool:
 		if _terrain.height(_terrain.path_x(along), along) > lerpf(eye, goal, i / 8.0):
 			return false
 	return true
+
+
+## For so many metres after the start, strings of lamps or an arch of ice hold the plane down.
+func _low_way(at: float) -> float:
+	var up: float = at + TAKE_OFF
+	var until: float = maxf(up, Route.strings_until(up, PlaneRide.CLIMB_WAY))
+	var half: float = PlaneRide.CLIMB_ALL * 0.5
+	var arch: float = Scenery.near_arch(_terrain, until + half)
+	return until - up + (half + arch if absf(arch) < half + 10.0 else 0.0)
 
 
 ## An avalanche would start during the flight, or already chase the rider here.

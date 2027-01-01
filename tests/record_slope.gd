@@ -81,10 +81,10 @@ class Bot extends Node:
 			var end: Vector3 = run.rider.plane.forecast(run.rider)
 			goal = run.rider.x + 2.0 * (run.terrain.path_x(end.y) - end.x)
 		elif mode.begins_with("plane"):
-			goal = run.coins.sky_x(run.rider.distance + 14.0) if run.rider.plane.is_seated() else run.terrain.path_x(run.rider.distance + 12.0)
+			goal = run.coins.sky_x(run.rider.distance + run.rider.forward_speed * 0.4) if run.rider.plane.is_seated() else run.terrain.path_x(run.rider.distance + 12.0)
 		elif mode.begins_with("balloon"):
 			goal = SlopeBot.balloon_goal(run.rider, run.terrain, run.coins)
-			input.lifting = run.rider.balloon.is_on() and run.coins.sky_above(run.rider, 26.0) > 0.0
+			input.lifting = run.rider.balloon.is_on() and run.coins.sky_above(run.rider, run.rider.forward_speed * 1.1) > 0.0
 		input.steer = clampf((goal - run.rider.x) / 6.0, -1.0, 1.0)
 		if mode.ends_with("_roll") and run.rider.plane.phase == PlaneRide.Phase.FLY and run.rider.plane.time > 2.0 and run.rider.plane.time < 5.0:
 			input.steer = 1.0
@@ -103,7 +103,7 @@ class Bot extends Node:
 			if ride.phase == part and ride.time >= float(words[3]) / 10.0:
 				return
 			input.steer = clampf((SlopeBot.balloon_goal(run.rider, run.terrain, run.coins) - run.rider.x) / 6.0, -1.0, 1.0)
-			input.lifting = ride.is_on() and run.coins.sky_above(run.rider, 26.0) > 0.0
+			input.lifting = ride.is_on() and run.coins.sky_above(run.rider, run.rider.forward_speed * 1.1) > 0.0
 			run._physics_process(1.0 / 60.0)
 
 	## Rides right behind the ghost, which takes a plane or a balloon of its own.

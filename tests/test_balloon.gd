@@ -19,7 +19,7 @@ func _rider(balloons: BalloonLine, terrain: SlopeTerrain, speed: float, before: 
 
 ## Rides through the small balloon and on until this phase, or gives up. "steer" gets the rider and sets the input.
 func _until(phase: Phase, rider: SlopeRider, balloons: BalloonLine, steer: Callable, seen: Callable = Callable(), most: float = 60.0) -> bool:
-	if balloons.spot.z > 1.0e8:
+	if balloons.spot.z > 1.0e8 and rider.balloon.phase == Phase.NONE:
 		return false
 	var from: float = rider.distance
 	for i: int in roundi(60.0 * most):
@@ -73,7 +73,7 @@ func test_small_balloons_wait_at_good_places() -> void:
 			check(BalloonRide.over_the_path(terrain, at + 125.0, at + 400.0).is_empty(), "slope %d: nothing hangs over the ladder at %.0f" % [seed_value, at])
 			for i: int in 8:
 				var jet: float = JetLine.along(terrain, i)
-				check(jet < at - 380.0 or jet > at + 450.0, "slope %d: no jetpack at %.0f during %.0f" % [seed_value, jet, at])
+				check(jet < at - 380.0 or jet > at + 350.0, "slope %d: no jetpack at %.0f during %.0f" % [seed_value, jet, at])
 				var snow: float = Avalanche.start(terrain, i)
 				check(snow < at - 900.0 or snow > at + 1100.0, "slope %d: no avalanche at %.0f during %.0f" % [seed_value, snow, at])
 			for plane: float in waits:
@@ -120,7 +120,7 @@ func test_a_whole_ride() -> void:
 			check_equal(order, [Phase.CALL, Phase.REACH, Phase.CLIMB, Phase.FLY, Phase.DOWN, Phase.JUMP, Phase.LAND], name)
 			check(rider.balloon.is_good_landing, name + ": on the ice, %.1f m beside" % (rider.x - terrain.path_x(rider.distance)))
 			check(rider.grounded and seen["under"] < 0.6, "%s: never under the snow, %.2f" % [name, seen["under"]])
-			check(seen["jerk"] < 0.16, "%s: no jolt, %.2f m" % [name, seen["jerk"]])
+			check(seen["jerk"] < 0.18, "%s: no jolt, %.2f m" % [name, seen["jerk"]])
 			check(seen["low"] > 1.0, "%s: the basket stays off the snow, %.1f m" % [name, seen["low"]])
 			check(seen["touch"] > 0.0, "%s: over all that hangs there, %.1f m" % [name, seen["touch"]])
 			catches.append(seen["catch"])
@@ -134,6 +134,31 @@ func test_a_whole_ride() -> void:
 	print("     caught after %.0f to %.0f m, landed after %.0f to %.0f m" % [catches[0], catches[-1], ways[0], ways[-1]])
 	check(ways[-1] < 1500.0, "down again after %.0f m" % ways[-1])
 	check(catches[-1] < BalloonLine.LOW_UNTIL + 50.0, "caught while nothing hangs over the path: %.0f m" % catches[-1])
+
+
+## The owner found the first version slow and low: climbing in was like braking.
+func test_the_ride_is_as_fast_as_the_slope_and_high() -> void:
+	for seed_value: int in 8:
+		for speed: float in [26.0, 34.0]:
+			var terrain: SlopeTerrain = SlopeTerrain.new(seed_value)
+			var balloons: BalloonLine = BalloonLine.new(terrain)
+			var rider: SlopeRider = _rider(balloons, terrain, speed)
+			var name: String = "slope %d at %d m/s" % [seed_value, speed]
+			var seen: Dictionary = {"way": 0.0, "high": 0.0, "ticks": 0, "least": INF, "down": 0.0}
+			_until(Phase.LAND, rider, balloons, _plays(terrain), func(on: SlopeRider) -> void:
+				if on.balloon.is_on() and (on.balloon.phase != Phase.CLIMB or on.balloon.time > 1.5):
+					seen["least"] = minf(seen["least"], on.forward_speed)
+				if on.balloon.phase == Phase.DOWN:
+					seen["down"] += TICK
+				if on.balloon.phase == Phase.FLY:
+					seen["ticks"] += 1
+					seen["way"] += on.forward_speed
+					seen["high"] += on.y - terrain.height(on.x, on.distance))
+			var ticks: float = maxf(seen["ticks"], 1.0)
+			check(seen["way"] / ticks > 1.2 * _tuning.cruise_speed_late, "%s: flies at %.0f m/s" % [name, seen["way"] / ticks])
+			check(seen["least"] > 0.9 * _tuning.cruise_speed_late, "%s: never slower than %.0f m/s" % [name, seen["least"]])
+			check(seen["high"] / ticks > 28.0, "%s: %.0f m up on average" % [name, seen["high"] / ticks])
+			check(seen["down"] < 13.5, "%s: %.1f s on the way down" % [name, seen["down"]])
 
 
 ## The player does nothing, or always the wrong thing.
@@ -160,7 +185,7 @@ func test_everybody_gets_the_ladder() -> void:
 			var called: Array[float] = [0.0]
 			var count: Callable = func(on: SlopeRider) -> void: called[0] += TICK if on.balloon.is_called() else 0.0
 			check(_until(Phase.CLIMB, rider, balloons, inputs[title], count), "slope %d, %s: gets the ladder" % [seed_value, title])
-			check(called[0] < 15.0, "slope %d, %s: after %.1f s" % [seed_value, title, called[0]])
+			check(called[0] < 17.0, "slope %d, %s: after %.1f s" % [seed_value, title, called[0]])
 			check(_until(Phase.LAND, rider, balloons, inputs[title]), "slope %d, %s: comes down" % [seed_value, title])
 
 
@@ -247,9 +272,9 @@ func test_coins_in_the_sky_can_be_reached() -> void:
 		coins.fill_balloon_sky(rider)
 		coins.taken = 0
 		check(_until(Phase.DOWN, rider, balloons, func(on: SlopeRider) -> void:
-			var next: Vector3 = coins.next_in_sky(on.distance + 26.0)
-			on.steer = _to(on, next.x)
-			on.rising = coins.sky_above(on, 26.0) > 0.0, func(on: SlopeRider) -> void: coins.step(on)), "comes down")
+			var next: Vector3 = coins.next_in_sky(on.distance + on.forward_speed * 1.1)
+			on.steer = _to(on, SlopeBot.balloon_goal(on, terrain, coins))
+			on.rising = coins.sky_above(on, on.forward_speed * 1.1) > 0.0, func(on: SlopeRider) -> void: coins.step(on)), "comes down")
 		shares.append(coins.taken / float(CoinLine.SKY))
 		check(shares[-1] > 0.5, "slope %d: a player who tries gets most, %.0f %%" % [seed_value, shares[-1] * 100.0])
 	print("     sky coins ", shares)

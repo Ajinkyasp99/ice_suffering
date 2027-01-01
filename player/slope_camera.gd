@@ -8,6 +8,9 @@ const MAX_RISE: float = 3.0
 ## A tall phone screen shows only a few metres to each side, so there the camera has to stay closer.
 const ROOM_SHARE: float = 0.35
 const ROOM_METRES: float = 5.0
+## In a flight the camera rises softly to stay this far above the snow, and is never closer than the second number.
+const CLEAR: float = 2.2
+const CLOSEST: float = 0.7
 
 ## Two views of the rider who looks back at an avalanche: first from ahead, with the snow behind, then close, on the
 ## face. Degrees round the rider (0 is behind), metres away, metres up, height and metres back of the point in the
@@ -32,9 +35,9 @@ const AWE_FROM: float = 0.44
 const PLANE_SHOTS: Dictionary[PlaneRide.Phase, Array] = {
 	PlaneRide.Phase.BOARD: [16.5, 7.2, 1.6, -4.5, 62.0],
 	PlaneRide.Phase.ROLL: [18.5, 5.9, 1.9, -4.5, 63.0],
-	PlaneRide.Phase.FLY: [18.5, 6.9, 1.5, -6.0, 64.0],
-	PlaneRide.Phase.JUMP: [15.5, 6.0, 1.3, -3.5, 64.0],
-	PlaneRide.Phase.CHUTE: [18.5, 8.2, 1.6, -6.5, 66.0],
+	PlaneRide.Phase.FLY: [16.0, 6.4, 1.3, -6.0, 76.0],
+	PlaneRide.Phase.JUMP: [15.0, 6.0, 1.3, -3.5, 70.0],
+	PlaneRide.Phase.CHUTE: [17.5, 8.2, 1.6, -6.5, 70.0],
 	PlaneRide.Phase.LAND: [15.5, 7.6, 1.2, -4.5, 64.0],
 }
 ## The same for the hot air balloon, with radians round the rider first: low, so that the whole balloon is above them, and
@@ -43,8 +46,8 @@ const BALLOON_SHOTS: Dictionary[BalloonRide.Phase, Array] = {
 	BalloonRide.Phase.CALL: [0.0, 18.5, 3.8, 7.0, -7.0, 68.0],
 	BalloonRide.Phase.REACH: [0.10, 17.0, 3.6, 5.0, -4.0, 68.0],
 	BalloonRide.Phase.CLIMB: [0.42, 14.5, 2.6, 3.6, -1.5, 64.0],
-	BalloonRide.Phase.FLY: [0.0, 25.0, 3.6, 6.8, -2.0, 66.0],
-	BalloonRide.Phase.DOWN: [0.40, 15.5, 2.8, 1.4, -2.0, 66.0],
+	BalloonRide.Phase.FLY: [0.0, 22.5, 6.2, 5.4, -2.0, 76.0],
+	BalloonRide.Phase.DOWN: [0.40, 15.5, 4.4, 1.4, -2.0, 70.0],
 	BalloonRide.Phase.JUMP: [0.08, 15.5, 5.0, 1.2, -3.5, 64.0],
 	BalloonRide.Phase.LAND: [0.0, 15.5, 7.6, 1.2, -4.5, 64.0],
 }
@@ -93,7 +96,8 @@ var _plane_x: SoftValue = SoftValue.new()
 var _plane_y: SoftValue = SoftValue.new()
 var _tilt: SoftValue = SoftValue.new()
 var _plane_lift: SoftValue = SoftValue.new()
-## And for the balloon. Its height counts from the lie of the land.
+## And for the balloon. Both heights count from the lie of the land, and the place of the plane from the middle of the
+## path: hills and bends go by too fast for a soft value.
 var _balloon_part: SoftValue = SoftValue.new()
 var _balloon_shot: Array[SoftValue] = []
 var _balloon_x: SoftValue = SoftValue.new()
@@ -199,30 +203,32 @@ func _show_plane(delta: float) -> void:
 	if _plane_part.value < 0.0005 and not ride.is_on():
 		_plane_part.speed = 0.0
 		return
+	var ground: float = run.terrain.lie(run.view_distance)
+	var path: float = run.terrain.path_x(run.view_distance)
 	var goal: Array = PLANE_SHOTS[ride.phase if ride.phase != PlaneRide.Phase.NONE else PlaneRide.Phase.LAND]
 	if _plane_part.value < 0.0005:
 		_plane_shot.clear()
 		for value: float in goal:
 			_plane_shot.append(SoftValue.new(value))
-		_plane_x = SoftValue.new(_x)
-		_plane_y = SoftValue.new(_y)
+		_plane_x = SoftValue.new(_x - path)
+		_plane_y = SoftValue.new(_y - ground)
 	for i: int in goal.size():
 		_plane_shot[i].follow(goal[i] as float, 3.2, delta)
 	var part: float = clampf(_plane_part.follow(1.0 if ride.is_on() else 0.0, 4.0, delta), 0.0, 1.0)
 	var plane: PlaneView = run.get_node(^"Plane") as PlaneView
 	var in_seat: bool = ride.is_seated() or ride.phase == PlaneRide.Phase.BOARD
 	var middle: float = (run.get_node(^"Rider") as Node3D).position.y - 0.4 - 0.5 * plane.spin_up if in_seat else run.view_y
-	# The faster the plane climbs or falls, the further the soft value stays behind. The world goes on meanwhile.
-	var y: float = _plane_y.follow(middle, 9.0, delta)
+	var y: float = ground + _plane_y.follow(middle - ground, 9.0, delta)
 	var tall: float = _tallness()
-	var x: float = _plane_x.follow(lerpf(run.view_x, run.terrain.path_x(run.view_distance), 0.12), 7.0, delta)
+	var x: float = path + _plane_x.follow(0.88 * (run.view_x - path), 7.0, delta)
 	var back: float = _plane_shot[0].value * (1.0 + 0.28 * tall)
 	var shake: float = 0.0 if Settings.calm or ride.phase != PlaneRide.Phase.ROLL else 0.035 * clampf(ride.time, 0.0, 1.0)
 	var place: Vector3 = Vector3(x + shake * sin(_clock * 37.0), y + _plane_shot[1].value * (1.0 + 0.12 * tall) + shake * sin(_clock * 43.0), back)
-	place.y = maxf(place.y, run.terrain.height(place.x, run.view_distance - place.z) + 2.0)
+	var snow: float = run.terrain.height(place.x, run.view_distance - place.z)
 	# Only on the ground. Later there are ramps, with edges that would throw the camera about.
 	var lift: float = _over_the_hill(place) if ride.phase == PlaneRide.Phase.BOARD or ride.phase == PlaneRide.Phase.ROLL else 0.0
-	place.y += _plane_lift.follow(lift, 14.0 if lift > _plane_lift.value else 5.0, delta)
+	lift = maxf(lift, snow + CLEAR - place.y)
+	place.y = maxf(place.y + _plane_lift.follow(lift, 14.0 if lift > _plane_lift.value else 5.0, delta), snow + CLOSEST)
 	# Down a steep slope the camera looks a little further down, and up a hill a little further up.
 	var lie: float = (run.terrain.lie(run.view_distance + 30.0) - run.terrain.lie(run.view_distance - 5.0)) / 35.0
 	var look: Vector3 = Vector3(lerpf(x, run.view_x, 0.4), y + _plane_shot[2].value + 4.0 * lie, _plane_shot[3].value)
@@ -260,10 +266,11 @@ func _show_balloon(delta: float) -> void:
 	var far: float = _balloon_shot[1].value * (1.0 + 0.28 * tall)
 	var turn: float = _balloon_shot[0].value
 	var place: Vector3 = Vector3(x + sin(turn) * far, y + _balloon_shot[2].value * (1.0 + 0.12 * tall), cos(turn) * far)
-	place.y = maxf(place.y, run.terrain.height(place.x, run.view_distance - place.z) + 1.4)
-	var on_snow: bool = not ride.is_on() or ride.phase == BalloonRide.Phase.JUMP
+	var snow: float = run.terrain.height(place.x, run.view_distance - place.z)
+	var on_snow: bool = not ride.is_on() or ride.phase >= BalloonRide.Phase.DOWN
 	var lift: float = _over_the_hill(place, 0.5) if on_snow else 0.0
-	place.y += _balloon_lift.follow(lift, 6.5 if lift > _balloon_lift.value else 3.0, delta)
+	lift = maxf(lift, snow + CLEAR - place.y)
+	place.y = maxf(place.y + _balloon_lift.follow(lift, 6.5 if lift > _balloon_lift.value else 3.0, delta), snow + CLOSEST)
 	var look: Vector3 = Vector3(lerpf(x, rider_at.x, 0.4), y + _balloon_shot[3].value, _balloon_shot[4].value)
 	var aim: Vector3 = position - basis.z * 15.0
 	var roll: float = rotation.z

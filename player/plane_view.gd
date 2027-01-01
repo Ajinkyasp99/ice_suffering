@@ -279,7 +279,7 @@ func _stand(delta: float, place: Vector3, pitch: float, roll: float) -> void:
 ## Alone, it climbs away over the ridge to the left.
 func _fly_home(delta: float) -> void:
 	home_time += delta
-	_home_speed = lerpf(_home_speed, 42.0, 1.0 - exp(-delta))
+	_home_speed = lerpf(_home_speed, run.tuning.plane_speed, 1.0 - exp(-delta))
 	var bend: float = run.terrain.path_x(_home.z + 1.0) - run.terrain.path_x(_home.z)
 	var yaw: float = 0.34 * smoothstep(0.5, 3.2, home_time) - atan(bend) * (1.0 - smoothstep(0.5, 3.2, home_time))
 	_home += Vector3(-sin(yaw) * _home_speed, lerpf(-2.5, 11.0, smoothstep(0.3, 2.2, home_time)), cos(yaw) * _home_speed) * delta

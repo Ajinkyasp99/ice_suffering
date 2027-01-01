@@ -77,8 +77,8 @@ func _process(_delta: float) -> void:
 	var rider: SlopeRider = run.rider
 	var riding: bool = run.state == SlopeRun.State.RIDING and not get_tree().paused
 	var flying: bool = rider.jet_left > 0.0
-	# A balloon goes with the wind, so in the basket it is still.
-	_box.wanted["wind"] = (0.10 + 0.75 * run.pace * (0.15 if rider.balloon.in_basket() else 1.0)) * float(riding)
+	# A balloon goes with the wind, so in the basket it is quieter.
+	_box.wanted["wind"] = (0.10 + 0.75 * run.pace * (0.4 if rider.balloon.in_basket() else 1.0)) * float(riding)
 	_box.wanted["burner"] = 0.8 * _balloon.burn * _balloon.near * float(riding)
 	_box.pitch["wind"] = 0.8 + 0.6 * run.pace
 	_box.wanted["ice"] = 0.55 * rider.on_ice * (0.35 + 0.65 * absf(rider.side_velocity) / run.tuning.side_speed) * float(riding and rider.grounded)

@@ -31,19 +31,21 @@ const HELP_FROM: float = 1.8
 const HELP_FULL: float = 4.2
 ## Seconds of the leap to the ladder, metres a second up the rungs, and seconds over the rim.
 const HOP: float = 0.55
-const CLIMB_SPEED: float = 2.1
+const CLIMB_SPEED: float = 2.5
 const TOP: float = 1.7
 const VAULT_SECONDS: float = 1.0
 ## Between these heights the player burns and sinks. The pilot flame saves a balloon that comes too low.
-const FLOOR: float = 15.0
-const ROOF: float = 34.0
-const RISE: float = 5.6
-const SINK: float = -3.6
+const FLOOR: float = 32.0
+const ROOF: float = 50.0
+const RISE: float = 8.5
+const SINK: float = -5.0
 ## Where it goes for the way down, how long that takes at least, and how far down the ladder the rider climbs.
-const DROP: float = 11.2
-const DROP_SECONDS: float = 3.6
+const DROP: float = 11.6
+const DROP_SECONDS: float = 2.6
 const END: float = GAP * 26.0
-const HANG_SECONDS: float = 1.5
+## Metres from the floor of the basket down to the feet there.
+const LADDER_END: float = END - RIM
+const HANG_SECONDS: float = 1.1
 ## The player may let go of the ladder in this phase once the feet are on it.
 const JUMP_UP: float = 4.4
 const GRAVITY: float = 9.8
@@ -55,20 +57,27 @@ const ARCH_TOP: float = 41.0
 const CLEAR: float = 3.0
 const EARLY: float = 2.0
 ## So fast it can climb when it has to.
-const HURRY: float = 6.0
+const HURRY: float = 11.0
+## It knows what hangs over the path this far ahead.
+const SEES: float = 360.0
 ## Half the length of the balloon along the way.
 const HALF: float = 9.0
 ## The way down goes from here to here, in metres after the end of the flight. Then the rider lets go, and the balloon
 ## stays behind.
-const DOWN_FROM: float = 10.0
-const DOWN_UNTIL: float = 245.0
+const DOWN_FROM: float = 60.0
+const DOWN_UNTIL: float = 285.0
+## By then it must be low enough, and not have to rise for anything that comes later.
+const CLIMBS_OUT: float = 135.0
+## Here, in metres after the end of the flight, the rider hangs on the ladder and lands.
+const LAND_FROM: float = 130.0
+const LAND_UNTIL: float = 360.0
 ## No aeroplane stands between these, below the ladder and where the rider lands.
-const PLANE_FROM: float = 40.0
-const PLANE_UNTIL: float = 270.0
+const PLANE_FROM: float = 60.0
+const PLANE_UNTIL: float = 380.0
 ## A flight is at most this many seconds longer than usual.
-const LONGEST: float = 6.0
+const LONGEST: float = 8.0
 ## Metres from the rim of the basket to letting go.
-const CLIMB_OUT: float = 135.0
+const CLIMB_OUT: float = 160.0
 ## The basket stays this far above a hill while the rider climbs in.
 const BASKET: float = 2.6
 ## The feet of a rider on the ladder stay this far above the snow.
@@ -218,7 +227,7 @@ func step(delta: float, rider: SlopeRider) -> void:
 func step_landing(delta: float, rider: SlopeRider) -> void:
 	_begin_step(delta)
 	var fast: float = minf(maxf(PlaneRide.GOOD_SPEED, rider.cruise()), rider.top_speed())
-	rider.forward_speed = move_toward(rider.forward_speed, fast if is_good_landing else PlaneRide.DEEP_SPEED, (17.0 if is_good_landing else 14.0) * delta)
+	rider.forward_speed = move_toward(rider.forward_speed, fast if is_good_landing else PlaneRide.DEEP_SPEED, (17.0 if is_good_landing else PlaneRide.DEEP_DRAG) * delta)
 	if time >= PlaneRide.LAND_SECONDS:
 		_go(Phase.NONE)
 
@@ -236,9 +245,11 @@ func forecast(rider: SlopeRider) -> Vector3:
 		at.x += swing.x
 		speed = Vector3(swing.y, JUMP_UP, rider.forward_speed)
 	for i: int in 80:
-		speed.x = _steered(at.x, at.z, speed.x, 0.0, 5.0, 0.5, 14.0, FORECAST_STEP)
+		speed.x = _steered(at.x, at.z, speed.x, 0.0, 5.0, 0.5, 14.0, FORECAST_STEP, speed.z)
 		speed.y -= GRAVITY * FORECAST_STEP
 		at += speed * FORECAST_STEP
+		# The real steps are finer, so the rider falls a little less far in the same time.
+		at.y += 0.5 * GRAVITY * FORECAST_STEP * (FORECAST_STEP - 1.0 / 60.0)
 		if _terrain.lie(at.z) + at.y <= _terrain.height(at.x, at.z):
 			break
 	return Vector3(at.x, at.z, float(absf(_terrain.off_middle(at.x, at.z)) < PlaneRide.GOOD_WITHIN))
@@ -253,9 +264,9 @@ func sky_line(rider: SlopeRider, count: int) -> PackedVector3Array:
 	for i: int in count:
 		var beyond: float = 44.0 + i * gap
 		var along: float = rider.distance + beyond
-		var height: float = maxf(25.5 + 5.0 * sin(beyond * 0.022 - 0.9), least(along, 0.0, speed) + 1.0)
+		var height: float = maxf(42.0 + 5.0 * sin(beyond * 0.53 / speed - 0.9), least(along, 0.0, speed) + 1.0)
 		# The first ones hang where a balloon that burns from the start comes by.
-		found.append(Vector3(along, minf(height, over + 4.2 * beyond / speed), 7.0 * sin(beyond * 0.027) * way))
+		found.append(Vector3(along, minf(height, over + 0.94 * RISE * beyond / speed), 7.0 * sin(beyond * 0.65 / speed) * way))
 	return found
 
 
@@ -263,7 +274,7 @@ func sky_line(rider: SlopeRider, count: int) -> PackedVector3Array:
 ## "hangs" is how far the ladder and the rider reach down.
 func least(distance: float, hangs: float, speed: float) -> float:
 	var result: float = -100.0
-	for thing: Vector3 in over_the_path(_terrain, distance - HALF, distance + 260.0):
+	for thing: Vector3 in over_the_path(_terrain, distance - HALF, distance + SEES):
 		var to: float = maxf(0.0, thing.x - HALF - distance)
 		var at: float = clampf(distance, thing.x, thing.y)
 		var top: float = _terrain.height(_terrain.path_x(at), at) - _terrain.lie(at) + thing.z + CLEAR + hangs
@@ -357,7 +368,7 @@ func _offer(delta: float, rider: SlopeRider) -> void:
 	burning = sin(time * 1.9) > 0.75
 	var rung: float = floor_y(rider) + RIM - LADDER
 	# After a while a higher leap will do too.
-	var leap: float = clampf(time - HELP_FULL, 0.0, 2.0)
+	var leap: float = clampf(1.5 * (time - HELP_FULL), 0.0, 6.0)
 	if ahead - HOLD < 2.0 and absf(rider.x - x) < REACH_X and rung - rider.y < REACH_Y + leap and rider.y < floor_y(rider) + 3.0 + leap:
 		# The leap goes to where the feet are a metre up the ladder, or to its end.
 		depth = clampf(floor_y(rider) + RIM - rider.y - 1.0, TOP + GAP, LADDER + 0.5)
@@ -372,11 +383,11 @@ func _offer(delta: float, rider: SlopeRider) -> void:
 func _climb(delta: float, rider: SlopeRider) -> void:
 	_drift(delta, rider, 4.0, 0.7, 12.0)
 	ahead = lerpf(ahead, HOLD + 0.3, 1.0 - exp(-3.0 * delta))
-	rider.forward_speed = move_toward(rider.forward_speed, _tuning.balloon_speed, 4.0 * delta)
+	rider.forward_speed = move_toward(rider.forward_speed, _tuning.balloon_low_speed, 4.0 * delta)
 	var must: float = least(rider.distance + ahead, maxf(0.0, depth - RIM) * (1.0 - vault), _speed(rider))
 	# Snow that comes up under the feet sends the balloon up too.
 	var hill: float = -100.0
-	for to: float in [4.0, 10.0, 17.0, 24.0]:
+	for to: float in [5.0, 13.0, 23.0, 34.0]:
 		hill = maxf(hill, _terrain.height(rider.x, rider.distance + to) - _terrain.lie(rider.distance + to) + maxf(FEET + depth - RIM, BASKET))
 	_float(clampf(maxf((must - over) * 0.9, (hill - over) * 2.5), 1.9 if time > 0.9 else 0.0, HURRY + 2.0), 0.8 if over > hill else 0.3, delta)
 	burning = rise > 3.0 or (time > 0.7 and fmod(time, 1.6) < 0.95)
@@ -393,7 +404,7 @@ func _climb(delta: float, rider: SlopeRider) -> void:
 func _fly(delta: float, rider: SlopeRider) -> void:
 	_drift(delta, rider, 10.0, 0.75, 15.0)
 	ahead = lerpf(ahead, HOLD + 0.3, 1.0 - exp(-3.0 * delta))
-	rider.forward_speed = move_toward(rider.forward_speed, _tuning.balloon_speed, 4.0 * delta)
+	rider.forward_speed = move_toward(rider.forward_speed, _tuning.balloon_speed, 5.0 * delta)
 	var must: float = least(rider.distance + ahead, 0.0, _speed(rider))
 	var low: float = maxf(FLOOR, must)
 	burning = (rider.rising or over < low) and over < maxf(ROOF, low + 2.0)
@@ -407,20 +418,24 @@ func _fly(delta: float, rider: SlopeRider) -> void:
 ## It sinks over the path, and the rider climbs over the rim and down the ladder.
 func _come_down(delta: float, rider: SlopeRider) -> void:
 	_drift(delta, rider, 7.0, 0.6, 9.0)
-	rider.forward_speed = move_toward(rider.forward_speed, _tuning.balloon_speed - 2.0, 2.0 * delta)
+	rider.forward_speed = move_toward(rider.forward_speed, _tuning.balloon_low_speed, 3.0 * delta)
 	var at: float = rider.distance + ahead
 	# After the rider has climbed out, the balloon stays low until the end: the way was free.
-	var must: float = least(at, 0.0, _speed(rider)) if vault >= 1.0 else -100.0
+	var must: float = least(at, 0.0, rider.forward_speed) if vault >= 1.0 else -100.0
 	var goal: float = maxf(_low(at + rider.forward_speed * LAG, DROP, 68.0), must)
-	_float_to(goal, 7.5, 0.5, delta)
+	if vault < 1.0:
+		# Over a hill or a ramp the feet on the ladder need room.
+		for to: float in [0.0, 12.0, 24.0, 36.0, 48.0, 60.0, 72.0]:
+			goal = maxf(goal, _terrain.height(rider.x, rider.distance + to) - _terrain.lie(rider.distance + to) + 6.0 * FEET + LADDER_END)
+	_float_to(goal, 12.0, 0.5, delta)
 	burning = rise > 2.0 or (over < goal + 5.0 and fmod(time, 1.7) < 0.8)
 	if vault > 0.0:
 		# Nobody climbs out while something is in the way.
-		if time > DROP_SECONDS and over < goal + 4.0 and (vault < 1.0 or over_the_path(_terrain, at - HALF, at + CLIMB_OUT).is_empty()):
+		if time > DROP_SECONDS and over < goal + 12.0 and (vault < 1.0 or over_the_path(_terrain, at - HALF, at + CLIMB_OUT).is_empty()):
 			vault = maxf(0.0, vault - delta / VAULT_SECONDS)
 		depth = TOP
 	else:
-		depth = minf(END, depth + CLIMB_SPEED * 1.1 * delta)
+		depth = minf(END, depth + CLIMB_SPEED * 1.2 * delta)
 		if depth >= END:
 			hang += delta
 	_put_rider(rider)
@@ -440,7 +455,7 @@ func _let_go(rider: SlopeRider) -> void:
 
 ## From here on "over" and "rise" are those of the rider. The balloon goes its own way.
 func _fall(delta: float, rider: SlopeRider) -> void:
-	rider.side_velocity = _steered(rider.x, rider.distance, rider.side_velocity, rider.steer, 5.0, 0.5, 14.0, delta)
+	rider.side_velocity = _steered(rider.x, rider.distance, rider.side_velocity, rider.steer, 5.0, 0.5, 14.0, delta, rider.forward_speed)
 	rider.x += rider.side_velocity * delta
 	rise -= GRAVITY * delta
 	over += rise * delta
@@ -463,7 +478,7 @@ func _put_rider(rider: SlopeRider) -> void:
 	if vault <= 0.0:
 		# Feet do not go through the snow: the rider climbs out of its way.
 		var room: float = depth
-		for to: float in [0.0, 4.0, 8.0]:
+		for to: float in [0.0, 5.0, 11.0]:
 			room = minf(room, _terrain.lie(rider.distance + to) + over + RIM - FEET - _terrain.height(rider.x, rider.distance + to))
 		depth = move_toward(depth, maxf(TOP, room), 6.0 * _delta)
 	var ladder: float = floor_y(rider) + RIM - depth
@@ -471,7 +486,7 @@ func _put_rider(rider: SlopeRider) -> void:
 
 
 func _drift(delta: float, rider: SlopeRider, reach: float, answer: float, room: float) -> void:
-	side = _steered(x, rider.distance, side, rider.steer, reach, answer, room, delta)
+	side = _steered(x, rider.distance, side, rider.steer, reach, answer, room, delta, rider.forward_speed)
 	x += side * delta
 
 
@@ -479,10 +494,10 @@ func _speed(rider: SlopeRider) -> float:
 	return maxf(rider.forward_speed, _tuning.balloon_speed)
 
 
-## A new sideways speed. It follows the bends of the path, and the edges push back softly.
-func _steered(at_x: float, distance: float, speed: float, steer: float, reach: float, answer: float, room: float, delta: float) -> float:
+## A new sideways speed at "fast" metres a second. It follows the bends of the path, and the edges push back softly.
+func _steered(at_x: float, distance: float, speed: float, steer: float, reach: float, answer: float, room: float, delta: float, fast: float) -> float:
 	var middle: float = _terrain.path_x(distance)
-	var bend: float = (_terrain.path_x(distance + 1.0) - middle) * _tuning.balloon_speed if phase != Phase.JUMP else 0.0
+	var bend: float = (_terrain.path_x(distance + 1.0) - middle) * fast if phase != Phase.JUMP else 0.0
 	var off: float = at_x - middle
 	var wanted: float = clampf(steer, -1.0, 1.0) * reach + bend - signf(off) * maxf(0.0, absf(off) - room) * 5.0
 	return lerpf(speed, wanted, 1.0 - exp(-delta / answer))
@@ -524,7 +539,7 @@ static func shift_for(terrain: SlopeTerrain, usual: float, speed: float, no_ramp
 		var end: float = usual + shift * speed
 		if plane_at > end + PLANE_FROM and plane_at < end + PLANE_UNTIL:
 			continue
-		if over_the_path(terrain, end + DOWN_FROM, end + DOWN_UNTIL).is_empty() and not (no_ramps and has_ramp(terrain, end + 180.0, end + 290.0)):
+		if over_the_path(terrain, end + DOWN_FROM, end + DOWN_UNTIL).is_empty() and is_free_way(terrain, end + DOWN_FROM, end + CLIMBS_OUT, DROP, 0.0, speed) and not (no_ramps and has_ramp(terrain, end + LAND_FROM, end + LAND_UNTIL)):
 			return shift
 	return INF
 

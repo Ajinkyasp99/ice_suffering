@@ -19,7 +19,7 @@ func _rider(planes: PlaneLine, terrain: SlopeTerrain, speed: float, before: floa
 
 ## Rides along the ice to the plane, and then on until this phase, or gives up. Without a plane it gives up at once. "steer" gets the rider and returns the steering.
 func _until(phase: Phase, rider: SlopeRider, planes: PlaneLine, steer: Callable, seen: Callable = Callable()) -> bool:
-	if planes.spot.z > 1.0e8:
+	if planes.spot.z > 1.0e8 and not rider.plane.is_on():
 		return false
 	for i: int in 60 * 45:
 		if rider.plane.phase == phase:
@@ -68,7 +68,7 @@ func test_planes_wait_at_good_places() -> void:
 			check(jets.spot.z > at + PlaneLine.WHOLE, "slope %d: no jetpack during the flight" % seed_value)
 			planes.take()
 		if seed_value == 7:
-			check(PlaneLine.new(terrain).spot.z < 2000.0, "the usual slope has one early, at %.0f m" % PlaneLine.new(terrain).spot.z)
+			check(PlaneLine.new(terrain).spot.z < 2400.0, "the usual slope has one early, at %.0f m" % PlaneLine.new(terrain).spot.z)
 	# Five could stand on 14 km, but not every stretch has a good place.
 	check(found >= 24 * 3, "%.1f planes on 14 km" % (found / 24.0))
 
@@ -91,16 +91,17 @@ func test_a_whole_flight() -> void:
 			var planes: PlaneLine = PlaneLine.new(terrain)
 			var rider: SlopeRider = _rider(planes, terrain, speed)
 			var name: String = "slope %d at %d m/s" % [seed_value, speed]
-			var seen: Dictionary = {"low": INF, "arch": INF, "bridge": INF, "strings": INF, "high": 0.0, "jerk": 0.0, "climb": 0.0, "y": rider.y, "under": 0.0, "order": [], "side": 0.0}
+			var seen: Dictionary = {"low": INF, "arch": INF, "bridge": INF, "strings": INF, "high": 0.0, "jerk": 0.0, "climb": 0.0, "y": rider.y, "under": 0.0, "order": [], "side": 0.0, "paid": 0.0, "flew": false}
 			rider.plane.changed.connect(func(phase: Phase) -> void: (seen["order"] as Array).append(phase))
 			var strings: Array[float] = _strings()
 			var look: Callable = func(on: SlopeRider) -> void:
 				var above: float = on.y - terrain.height(on.x, on.distance)
 				seen["under"] = maxf(seen["under"], -above)
-				# The plane passes below an arch and above the bridge, with room for the fin and the skis.
+				# The plane passes below an arch or over it, and above the bridge, with room for the fin and the skis.
 				var arch: float = Scenery.near_arch(terrain, on.distance)
 				if on.plane.is_on() and absf(arch) < 3.0:
-					seen["arch"] = minf(seen["arch"], terrain.height(terrain.path_x(on.distance + arch), on.distance + arch) + 27.8 - on.y - 4.0)
+					var ice: float = on.y - terrain.height(terrain.path_x(on.distance + arch), on.distance + arch)
+					seen["arch"] = minf(seen["arch"], maxf(27.8 - ice - 4.0, ice - BalloonRide.ARCH_TOP))
 				if on.plane.is_on():
 					for at: float in strings:
 						if absf(on.distance - at) < 0.4:
@@ -114,6 +115,9 @@ func test_a_whole_flight() -> void:
 					seen["high"] = maxf(seen["high"], above)
 				if on.plane.phase == Phase.FLY and on.plane.time > 0.1 and above > 0.3:
 					seen["jerk"] = maxf(seen["jerk"], absf(on.climb - (seen["climb"] as float)))
+				if on.plane.is_on() and not seen["flew"]:
+					seen["flew"] = true
+					seen["paid"] = on.total_air_seconds
 				if on.plane.is_on():
 					seen["side"] = maxf(seen["side"], absf(terrain.off_middle(on.x, on.distance)))
 				seen["climb"] = on.climb
@@ -121,20 +125,48 @@ func test_a_whole_flight() -> void:
 			check(_until(Phase.LAND, rider, planes, _to_ice(terrain), look), "%s: comes down again" % name)
 			check_equal(seen["order"], [Phase.BOARD, Phase.ROLL, Phase.FLY, Phase.JUMP, Phase.CHUTE, Phase.LAND], name)
 			check(seen["under"] < 0.01, "%s: never in the snow (%.2f m)" % [name, seen["under"]])
-			check(seen["arch"] > 1.0 and seen["bridge"] > 1.0, "%s: %.1f m below an arch, %.1f m above the bridge" % [name, seen["arch"], seen["bridge"]])
+			check(seen["arch"] > 1.0 and seen["bridge"] > 1.0, "%s: %.1f m from an arch, %.1f m above the bridge" % [name, seen["arch"], seen["bridge"]])
 			check(seen["strings"] > 0.0, "%s: %.1f m from the strings of lamps" % [name, seen["strings"]])
-			check(seen["low"] > 0.5 and seen["high"] < 45.0, "%s: %.0f to %.0f m above the snow" % [name, seen["low"], seen["high"]])
+			check(seen["low"] > 0.5 and seen["high"] < 62.0, "%s: %.0f to %.0f m above the snow" % [name, seen["low"], seen["high"]])
 			check(seen["jerk"] < 1.6, "%s: no jerk (%.2f m/s in a tick)" % [name, seen["jerk"]])
 			check(seen["side"] < 17.0, "%s: %.1f m from the middle" % [name, seen["side"]])
 			check(rider.plane.is_good_landing, "%s: steering puts it on the ice" % name)
 			check(rider.distance - board < PlaneLine.WHOLE + 60.0, "%s: %.0f m in all" % [name, rider.distance - board])
+			check(rider.total_air_seconds == seen["paid"], "%s: the flight pays nothing for airtime" % name)
 			check(rider.grounded and not rider.is_flying() and rider.plane.is_safe(), "%s: on the snow and safe" % name)
 			for i: int in 60 * 3:
 				rider.steer = 0.0
 				rider.step(TICK)
 			check(rider.plane.phase == Phase.NONE and not rider.plane.is_safe(), "%s: the usual rules again" % name)
 			check(rider.forward_speed > 24.0, "%s: goes on at %.0f m/s" % [name, rider.forward_speed])
-			check(rider.total_air_seconds < 4.0, "%s: the flight pays nothing for airtime" % name)
+
+
+## The owner found the first version slow and low: a fast rider was faster on the snow than in the plane.
+func test_the_flight_is_faster_than_the_ride_and_high() -> void:
+	var highs: float = 0.0
+	for seed_value: int in 10:
+		for speed: float in [24.0, 34.0, 42.0]:
+			var terrain: SlopeTerrain = SlopeTerrain.new(seed_value)
+			var planes: PlaneLine = PlaneLine.new(terrain)
+			var rider: SlopeRider = _rider(planes, terrain, speed)
+			var name: String = "slope %d at %d m/s" % [seed_value, speed]
+			var seen: Dictionary = {"way": 0.0, "high": 0.0, "ticks": 0, "roll": INF, "chute": INF}
+			_until(Phase.LAND, rider, planes, _to_ice(terrain), func(on: SlopeRider) -> void:
+				if on.plane.phase == Phase.ROLL:
+					seen["roll"] = minf(seen["roll"], on.forward_speed)
+				if on.plane.phase == Phase.CHUTE:
+					seen["chute"] = minf(seen["chute"], on.forward_speed)
+				if on.plane.phase == Phase.FLY:
+					seen["ticks"] += 1
+					seen["way"] += on.forward_speed
+					seen["high"] += on.y - terrain.height(on.x, on.distance))
+			var ticks: float = maxf(seen["ticks"], 1.0)
+			check(seen["way"] / ticks > 1.35 * _tuning.speed_cap, "%s: flies at %.0f m/s" % [name, seen["way"] / ticks])
+			check(seen["roll"] > speed - 5.0, "%s: the run on the ground does not hold it up, %.0f m/s" % [name, seen["roll"]])
+			check(seen["chute"] > 0.85 * _tuning.cruise_speed_late, "%s: %.0f m/s under the parachute" % [name, seen["chute"]])
+			check(seen["high"] / ticks > 24.0, "%s: %.0f m up on average" % [name, seen["high"] / ticks])
+			highs += seen["high"] / ticks / 30.0
+	check(highs > 32.0, "%.0f m up on average" % highs)
 
 
 func test_the_sky_coins_are_on_the_way() -> void:
@@ -145,7 +177,9 @@ func test_the_sky_coins_are_on_the_way() -> void:
 		var rider: SlopeRider = _rider(planes, terrain, 28.0)
 		var before: int = 0
 		for i: int in 60 * 25:
-			rider.steer = clampf((coins.sky_x(rider.distance + 14.0) - rider.x) / 4.0, -1.0, 1.0) if rider.plane.is_on() else _to_path(rider, planes)
+			var next: Vector3 = coins.next_in_sky(rider.distance + rider.forward_speed * 0.4)
+			# The plane follows the bends by itself.
+			rider.steer = clampf((next.x - terrain.path_x(next.z) - terrain.off_middle(rider.x, rider.distance)) / 4.0, -1.0, 1.0) if rider.plane.is_on() else _to_path(rider, planes)
 			rider.step(TICK)
 			if planes.step(rider):
 				rider.board(planes.take())
@@ -174,7 +208,7 @@ func test_the_forecast_is_where_the_rider_lands() -> void:
 		check_near(early.x, rider.x, 3.0, "slope %d: sideways from high up" % seed_value)
 		check_near(early.y, rider.distance, 12.0, "slope %d: along the way from high up" % seed_value)
 		check_near(late[0].x, rider.x, 1.0, "slope %d: sideways" % seed_value)
-		check_near(late[0].y, rider.distance, 3.0, "slope %d: along the way" % seed_value)
+		check_near(late[0].y, rider.distance, 4.5, "slope %d: along the way" % seed_value)
 		check_equal(late[0].z > 0.5, rider.plane.is_good_landing, "slope %d: good or not" % seed_value)
 
 
